@@ -43,11 +43,77 @@ const GLOBAL_CSS = `
     box-shadow: 0 0 0 3px rgba(212,160,23,0.15) !important;
   }
 
+  html, body { margin: 0; overflow-x: hidden; -webkit-text-size-adjust: 100%; background: #0A0A0A; }
+  * { -webkit-tap-highlight-color: transparent; }
+  button { touch-action: manipulation; }
+  img, svg { max-width: 100%; }
+
+  .bottom-nav { display: none; }
+
+  /* ───────── Tablet & phone (≤ 768px): bottom tab bar, tighter chrome ───────── */
+  @media (max-width: 768px) {
+    .bottom-nav {
+      display: flex; position: fixed; left: 0; right: 0; bottom: 0; z-index: 150; gap: 2px;
+      background: rgba(10,10,10,0.97); backdrop-filter: blur(10px); border-top: 1px solid #2A2416;
+      padding: 6px 6px calc(6px + env(safe-area-inset-bottom));
+    }
+    .bn-item { flex: 1; min-width: 0; background: none; border: none; color: #6B5B3E; display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 6px 2px; border-radius: 10px; cursor: pointer; }
+    .bn-item.active { color: #D4A017; background: rgba(212,160,23,0.12); }
+    .bn-ico { position: relative; font-size: 20px; line-height: 1; }
+    .bn-badge { position: absolute; top: -7px; right: -14px; background: #EF4444; color: #fff; border-radius: 9px; min-width: 16px; height: 16px; font-size: 10px; font-weight: 800; display: flex; align-items: center; justify-content: center; padding: 0 4px; box-sizing: border-box; }
+    .bn-lbl { font-size: 10.5px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+    .app-content { padding: 14px 12px calc(88px + env(safe-area-inset-bottom)) !important; }
+    .top-bar { padding: 0 12px !important; }
+    .top-bar-inner { gap: 8px !important; }
+    .title-bar { padding: 0 12px !important; }
+    .toast-wrap { left: 12px !important; right: 12px !important; bottom: calc(80px + env(safe-area-inset-bottom)) !important; max-width: none !important; }
+    .notif-panel { width: 100% !important; max-width: 100vw !important; border-radius: 0 0 16px 16px !important; top: 56px !important; }
+  }
+
+  /* ───────── Phone (≤ 640px) ───────── */
   @media (max-width: 640px) {
-    div[style*="padding: 24px"] { padding: 16px !important; }
-    div[style*="padding: 16px"] { padding: 12px !important; }
-    div[style*="grid-template-columns"] { grid-template-columns: 1fr !important; }
+    h2 { font-size: 19px !important; }
     input, select, textarea { font-size: 16px !important; }
+    .card { padding: 16px !important; }
+    .chart-box { padding: 12px !important; }
+    .btn { min-height: 40px; justify-content: center; }
+
+    /* forms & stat blocks */
+    .form-grid { grid-template-columns: 1fr !important; }
+    .stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; gap: 10px !important; }
+    .summary-row { display: grid !important; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 10px !important; }
+    .summary-row > div:last-child { grid-column: 1 / -1; }
+    .summary-row > div > div:nth-child(2) { font-size: 18px !important; }
+
+    /* header actions + filters: full width, thumb friendly */
+    .head-actions { width: 100%; }
+    .head-actions > div { width: 100%; }
+    .head-actions .btn { flex: 1 1 calc(50% - 5px); }
+    .filter-bar { gap: 8px !important; }
+    .filter-bar > select { flex: 1 1 calc(50% - 8px); width: auto !important; min-width: 0; }
+    .filter-bar > div { flex: 1 1 100%; width: 100% !important; }
+    .drf { width: 100%; gap: 8px !important; }
+    .drf > select, .drf > input { flex: 1 1 calc(50% - 8px) !important; width: auto !important; min-width: 0; }
+    .drf > select:first-child { flex-basis: 100% !important; }
+    .drf > span { display: none; }
+    .db-search { max-width: 100% !important; width: 100%; }
+
+    /* list rows become stacked cards */
+    .item-row { flex-wrap: wrap; align-items: flex-start !important; gap: 10px !important; }
+    .item-row > div:nth-child(2) { flex: 1 1 calc(100% - 56px) !important; min-width: 0; }
+    .item-side { width: 100%; text-align: left !important; }
+    .item-actions { justify-content: flex-start !important; flex-wrap: wrap !important; gap: 8px !important; }
+    .item-actions .btn { flex: 1 1 auto; }
+
+    /* modals become bottom sheets */
+    div.modal-overlay { align-items: flex-end !important; padding: 0 !important; }
+    div.modal-overlay > * {
+      max-width: 100% !important; width: 100% !important; margin: 0 !important;
+      border-radius: 18px 18px 0 0 !important; max-height: 92vh !important; overflow-y: auto !important;
+      padding-bottom: calc(20px + env(safe-area-inset-bottom)) !important;
+    }
+    div.modal-overlay button:not(.btn) { min-width: 36px; min-height: 36px; }
+    .bill-frame { height: 60vh !important; }
   }
 `;
 
@@ -79,11 +145,33 @@ const uid = () => Math.random().toString(36).slice(2, 10);
 const monthOf = (d) => d?.slice(0, 7);
 const initials = (name) => name ? name.split(" ").map(w => w[0]).join("").toUpperCase().slice(0,2) : "?";
 
+// ── Financial year (India): 1 April → 31 March. A FY is identified by its START year (2025 = FY 2025-26).
+const fyOf = (d) => { if (!d) return null; const y = +d.slice(0, 4), m = +d.slice(5, 7); return m >= 4 ? y : y - 1; };
+const fyLabel = (y) => `FY ${y}-${String((y + 1) % 100).padStart(2, "0")}`;
+const fyStart = (y) => `${y}-04-01`;
+const fyEnd = (y) => `${y + 1}-03-31`;
+const currentFY = () => fyOf(today());
+const newDateFilter = () => ({ mode: "all", month: monthOf(today()), from: today(), to: today(), fy: currentFY(), fyTo: currentFY() });
+// Sorted (newest first) list of FY start-years that appear in a list of "YYYY-MM" months or "YYYY-MM-DD" dates.
+const fyListFrom = (items, extra = []) => {
+  const ys = [currentFY(), ...extra.filter(v => v != null), ...items.filter(Boolean).map(v => fyOf(String(v).length === 7 ? v + "-01" : v))].filter(v => v != null);
+  const lo = Math.min(...ys), hi = Math.max(...ys);
+  return Array.from({ length: hi - lo + 1 }, (_, i) => hi - i);   // every FY from newest to oldest, no gaps
+};
+
+// Where funds can be transferred from (shared by "Received Fund" form and request approval).
+const FUND_SOURCES = ["Mubashir", "Boban"];
+
 function inRange(date, f) {
   if (!date) return false;
   if (f.mode === "all") return true;
   if (f.mode === "month") return monthOf(date) === f.month;
   if (f.mode === "custom") return date >= f.from && date <= f.to;
+  if (f.mode === "fy") {
+    const a = f.fy ?? currentFY();
+    const b = Math.max(a, f.fyTo ?? a);
+    return date >= fyStart(a) && date <= fyEnd(b);
+  }
   return true;
 }
 
@@ -95,16 +183,26 @@ function rangeLabel(f) {
     const d = (s) => s ? new Date(s).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }) : "—";
     return `${d(f.from)} → ${d(f.to)}`;
   }
+  if (f.mode === "fy") {
+    const a = f.fy ?? currentFY();
+    const b = Math.max(a, f.fyTo ?? a);
+    return a === b ? `${fyLabel(a)} (Apr ${a} – Mar ${a + 1})` : `${fyLabel(a)} → ${fyLabel(b)}`;
+  }
   return "All time";
 }
 
 // Word used in labels for the filtered window: "Month" for a month filter, "Period" for a custom range.
-const periodWord = (f) => (f?.mode === "month" ? "Month" : "Period");
+const periodWord = (f) => (f?.mode === "month" ? "Month" : (f?.mode === "fy" && (f.fyTo ?? f.fy) === f.fy ? "FY" : "Period"));
+
+// True when the filter has a clear "start" so earlier balances can be carried over (a month, or a financial year).
+const hasCarryOver = (f) => (f?.mode === "month" && !!f.month) || f?.mode === "fy";
 
 // Cumulative (approved funds − approved bills) of everything BEFORE the selected month.
 function carryOverBefore(requests, expenses, engineerId, f) {
-  if (f?.mode !== "month" || !f.month) return 0;
-  const before = (d) => !!d && monthOf(d) < f.month;
+  let before;
+  if (f?.mode === "month" && f.month) before = (d) => !!d && monthOf(d) < f.month;
+  else if (f?.mode === "fy") { const s = fyStart(f.fy ?? currentFY()); before = (d) => !!d && d < s; }
+  else return 0;
   const funds = requests
     .filter(r => r.engineerId === engineerId && r.status === "approved" && before(r.date))
     .reduce((sum, r) => sum + r.amount, 0);
@@ -579,7 +677,7 @@ function IncomingRequestAlert({ alert, onAccept, onDismiss }) {
 function ToastContainer({ toasts, onDismiss, onToastClick }) {
   if (!toasts.length) return null;
   return (
-    <div style={{ position: "fixed", bottom: 24, right: 24, zIndex: 9999, display: "flex", flexDirection: "column", gap: 10, maxWidth: 360 }}>
+    <div className="toast-wrap" style={{ position: "fixed", bottom: 24, right: 24, zIndex: 9999, display: "flex", flexDirection: "column", gap: 10, maxWidth: 360 }}>
       {toasts.map(t => (
         <div key={t.id} 
           onClick={() => onToastClick(t)} 
@@ -623,7 +721,7 @@ function NotifBell({ count, onClick }) {
 function NotifPanel({ notifs, onClear, onClose }) {
   return (
     <div style={{ position: "fixed", inset: 0, zIndex: 4000 }} onClick={onClose}>
-      <div style={{ position: "absolute", top: 58, right: 0, width: 360, maxHeight: "80vh", overflowY: "auto", background: "var(--bg-card)", borderRadius: "0 0 0 16px", boxShadow: "-4px 8px 40px rgba(0,0,0,0.3)", border: "1px solid var(--border)" }}
+      <div className="notif-panel" style={{ position: "absolute", top: 58, right: 0, width: 360, maxHeight: "80vh", overflowY: "auto", background: "var(--bg-card)", borderRadius: "0 0 0 16px", boxShadow: "-4px 8px 40px rgba(0,0,0,0.3)", border: "1px solid var(--border)" }}
         onClick={e => e.stopPropagation()}>
         <div style={{ padding: "16px 18px", borderBottom: "1px solid var(--border)", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
           <strong style={{ fontSize: 15 }}>🔔 Notifications</strong>
@@ -698,6 +796,7 @@ function SimplePieChart({ data, size = 260 }) {
     const r = outerR + 8;
     let x = cx + r * Math.cos(a), y = cy + r * Math.sin(a);
     let sd = deg >= 45 && deg < 135 ? "right" : deg >= 135 && deg < 255 ? "bottom" : "top";
+    if (sd === "right" && typeof window !== "undefined" && window.innerWidth < 640) sd = "bottom";   // no room on the right on phones
     if (sd === "right") return { x: size + 8, y, side: sd };
     // top/bottom clear the hole vertically, and stay inside the donut's width
     y = sd === "top" ? size * 0.04 : size * 0.96;
@@ -886,7 +985,19 @@ function SimpleColumnChart({ data, height = 220 }) {
   );
 }
 
+function useWindowWidth() {
+  const [w, setW] = useState(() => (typeof window === "undefined" ? 1024 : window.innerWidth));
+  useEffect(() => {
+    const h = () => setW(window.innerWidth);
+    window.addEventListener("resize", h);
+    return () => window.removeEventListener("resize", h);
+  }, []);
+  return w;
+}
+
 function CustomerExpenseSummary({ expenses, customers, allMonths, isAdmin, engineers, dashFilter = { mode: "all" } }) {
+  const vw = useWindowWidth();
+  const pieSize = Math.max(180, Math.min(260, vw - 90));   // keeps the donut inside the card on small phones
   const [selCust, setSelCust] = useState("all");
   const [selEng, setSelEng] = useState("all");
 
@@ -932,13 +1043,13 @@ function CustomerExpenseSummary({ expenses, customers, allMonths, isAdmin, engin
         </div>
       </div>
 
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(440px, 1fr))", gap: 24, alignItems: "start" }}>
-        <div style={{ background: "var(--bg-card)", border: "1px solid var(--border)", borderRadius: 12, padding: 20, minWidth: 0 }}>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 440px), 1fr))", gap: 24, alignItems: "start" }}>
+        <div className="chart-box" style={{ background: "var(--bg-card)", border: "1px solid var(--border)", borderRadius: 12, padding: 20, minWidth: 0 }}>
           <div style={{ fontSize: 14, fontWeight: 700, color: "var(--text-main)", marginBottom: 16, textAlign: "left" }}>Expense Share by Customer</div>
-          <SimplePieChart data={custData} />
+          <SimplePieChart data={custData} size={pieSize} />
         </div>
 
-        <div style={{ background: "var(--bg-card)", border: "1px solid var(--border)", borderRadius: 12, padding: 20 }}>
+        <div className="chart-box" style={{ background: "var(--bg-card)", border: "1px solid var(--border)", borderRadius: 12, padding: 20, minWidth: 0 }}>
            <div style={{ fontSize: 14, fontWeight: 700, color: "var(--text-main)", marginBottom: 16 }}>Category Breakdown</div>
           <SimpleColumnChart data={catData} />
           <select value={activeCust} onChange={e => setSelCust(e.target.value)} style={{ marginTop: 14, width: "100%", padding: "8px 12px", borderRadius: 8, border: "1px solid var(--border)", background: "var(--input-bg)", color: "var(--text-main)", fontSize: 13 }}>
@@ -1069,8 +1180,8 @@ function Badge({ status }) {
   );
 }
 
-function Card({ children, style, onClick }) {
-  return <div onClick={onClick} style={{ background: "var(--bg-card)", borderRadius: 16, border: "1px solid var(--border)", boxShadow: "0 2px 12px rgba(0,0,0,0.4)", padding: 24, color: "var(--text-main)", ...style }}>{children}</div>;
+function Card({ children, style, onClick, className }) {
+  return <div className={className ? `card ${className}` : "card"} onClick={onClick} style={{ background: "var(--bg-card)", borderRadius: 16, border: "1px solid var(--border)", boxShadow: "0 2px 12px rgba(0,0,0,0.4)", padding: 24, color: "var(--text-main)", ...style }}>{children}</div>;
 }
 
 function Button({ children, onClick, variant = "primary", disabled, style, small }) {
@@ -1089,7 +1200,7 @@ function Button({ children, onClick, variant = "primary", disabled, style, small
     teal: { background: "linear-gradient(135deg,#0F4A44,#14B8A6)", color: "#fff" },
     purple: { background: "linear-gradient(135deg,#2A1A5A,#8B5CF6)", color: "#fff" },
   };
-  return <button style={{ ...base, ...variants[variant] }} onClick={onClick} disabled={disabled}>{children}</button>;
+  return <button className="btn" style={{ ...base, ...variants[variant] }} onClick={onClick} disabled={disabled}>{children}</button>;
 }
 
 const inputStyle = { width: "100%", padding: "10px 12px", borderRadius: 10, border: "1.5px solid var(--border)", fontSize: 14, background: "var(--input-bg)", color: "var(--text-main)", boxSizing: "border-box" };
@@ -1170,24 +1281,43 @@ function CustomerDropdown({ value, onChange, customers }) {
 }
 
 function DateRangeFilter({ filter, onChange, allMonths }) {
+  const fyA = filter.fy ?? currentFY();
+  const fyB = Math.max(fyA, filter.fyTo ?? fyA);
+  const fyOptions = fyListFrom(allMonths, [filter.fy, filter.fyTo]);
+  const setMode = (mode) => onChange({ ...filter, mode, fy: filter.fy ?? currentFY(), fyTo: filter.fyTo ?? filter.fy ?? currentFY() });
+  const setFrom = (v) => { const a = +v; onChange({ ...filter, fy: a, fyTo: Math.max(a, filter.fyTo ?? a) }); };
+  const setTo = (v) => { const b = +v; onChange({ ...filter, fyTo: b, fy: Math.min(b, filter.fy ?? b) }); };
+  const ctl = { ...inputStyle, width: "auto", padding: "8px 14px" };
   return (
-    <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
-      <select value={filter.mode} onChange={e => onChange({ mode: e.target.value, month: filter.month, from: filter.from, to: filter.to })} style={{ ...inputStyle, width: "auto", padding: "8px 14px", fontWeight: 600 }}>
+    <div className="drf" style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
+      <select value={filter.mode} onChange={e => setMode(e.target.value)} style={{ ...ctl, fontWeight: 600 }}>
         <option value="all">All Time</option>
+        <option value="fy">Financial Year (FY)</option>
         <option value="month">By Month</option>
         <option value="custom">Custom Range</option>
       </select>
+      {filter.mode === "fy" && (
+        <>
+          <select value={fyA} onChange={e => setFrom(e.target.value)} style={ctl} aria-label="From financial year">
+            {fyOptions.map(y => <option key={y} value={y}>{fyLabel(y)}</option>)}
+          </select>
+          <span style={{ color: "var(--text-muted)", fontSize: 13 }}>to</span>
+          <select value={fyB} onChange={e => setTo(e.target.value)} style={ctl} aria-label="To financial year">
+            {fyOptions.map(y => <option key={y} value={y}>{fyLabel(y)}</option>)}
+          </select>
+        </>
+      )}
       {filter.mode === "month" && (
-        <select value={filter.month} onChange={e => onChange({ ...filter, month: e.target.value })} style={{ ...inputStyle, width: "auto", padding: "8px 14px" }}>
+        <select value={filter.month} onChange={e => onChange({ ...filter, month: e.target.value })} style={ctl}>
           {allMonths.map(m => <option key={m} value={m}>{new Date(m + "-01").toLocaleString("en-IN", { month: "long", year: "numeric" })}</option>)}
           {!allMonths.includes(filter.month) && filter.month && <option value={filter.month}>{new Date(filter.month + "-01").toLocaleString("en-IN", { month: "long", year: "numeric" })}</option>}
         </select>
       )}
       {filter.mode === "custom" && (
         <>
-          <input type="date" value={filter.from} onChange={e => onChange({ ...filter, from: e.target.value })} style={{ ...inputStyle, width: "auto", padding: "8px 12px" }} />
+          <input type="date" value={filter.from} onChange={e => onChange({ ...filter, from: e.target.value })} style={{ ...ctl, padding: "8px 12px" }} />
           <span style={{ color: "var(--text-muted)", fontSize: 13 }}>to</span>
-          <input type="date" value={filter.to} onChange={e => onChange({ ...filter, to: e.target.value })} style={{ ...inputStyle, width: "auto", padding: "8px 12px" }} />
+          <input type="date" value={filter.to} onChange={e => onChange({ ...filter, to: e.target.value })} style={{ ...ctl, padding: "8px 12px" }} />
         </>
       )}
     </div>
@@ -1202,11 +1332,11 @@ function MultiBillViewer({ bills, exp, onClose, onDownload }) {
   const isPdf = bill.data?.startsWith("data:application/pdf");
 
   return (
-    <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.85)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 2000, padding: 20 }}>
+    <div className="modal-overlay" style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.85)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 2000, padding: 20 }}>
       <div style={{ background: "var(--bg-card)", borderRadius: 16, maxWidth: 720, width: "100%", maxHeight: "92vh", display: "flex", flexDirection: "column", color: "var(--text-main)" }}>
 
         {/* Header */}
-        <div style={{ padding: "14px 18px", borderBottom: "1px solid var(--border)", display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexShrink: 0 }}>
+        <div style={{ padding: "14px 18px", borderBottom: "1px solid var(--border)", display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexShrink: 0, flexWrap: "wrap", gap: 8 }}>
           <div>
             <div style={{ fontWeight: 700, fontSize: 15 }}>{exp.description}</div>
             <div style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 2 }}>
@@ -1245,7 +1375,7 @@ function MultiBillViewer({ bills, exp, onClose, onDownload }) {
         <div style={{ flex: 1, overflow: "auto", padding: 20, textAlign: "center" }}>
           <div style={{ fontSize: 12, color: "var(--text-light)", marginBottom: 10 }}>{bill.name}</div>
           {isImg && <img src={bill.data} alt={`bill ${activeIdx + 1}`} style={{ maxWidth: "100%", borderRadius: 8 }} />}
-          {isPdf && <iframe src={bill.data} style={{ width: "100%", height: 500, border: "none", borderRadius: 8 }} title={`bill-${activeIdx + 1}`} />}
+          {isPdf && <iframe className="bill-frame" src={bill.data} style={{ width: "100%", height: 500, border: "none", borderRadius: 8 }} title={`bill-${activeIdx + 1}`} />}
           {!isImg && !isPdf && <p style={{ color: "var(--text-muted)" }}>Preview not available for this file type.</p>}
         </div>
 
@@ -1354,14 +1484,14 @@ function AdminDatabase({ users, customers, onSaveUser, onDeleteUser, onSaveCusto
             {engineers.length === 0 && <div style={{ textAlign: "center", padding: "40px 0", color: "var(--text-light)" }}>No engineers yet. Add one above.</div>}
             <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
               {engineers.map(eng => (
-                <div key={eng.id} style={{ padding: "14px 16px", background: "var(--input-bg)", borderRadius: 12, border: "1px solid var(--border)", display: "flex", alignItems: "center", gap: 14 }}>
+                <div key={eng.id} className="item-row" style={{ padding: "14px 16px", background: "var(--input-bg)", borderRadius: 12, border: "1px solid var(--border)", display: "flex", alignItems: "center", gap: 14 }}>
                   <Avatar user={eng} size={40} />
                   <div style={{ flex: 1 }}>
                     <div style={{ fontWeight: 700, fontSize: 14, color: "var(--text-main)" }}>{eng.name}</div>
                     <div style={{ fontSize: 12, color: "var(--text-light)" }}>{eng.department || "—"} · ID: {eng.id}</div>
                     <div style={{ fontSize: 12, color: "var(--text-light)" }}>Password: {"•".repeat(eng.password?.length || 6)}</div>
                   </div>
-                  <div style={{ display: "flex", gap: 6 }}>
+                  <div className="item-side item-actions" style={{ display: "flex", gap: 6 }}>
                     <Button small variant="outline" onClick={() => { setEditEng(eng); setShowEngForm(true); }}>✏️ Edit</Button>
                     <Button small variant="danger" onClick={() => onDeleteUser(eng.id)}>🗑️</Button>
                   </div>
@@ -1375,14 +1505,14 @@ function AdminDatabase({ users, customers, onSaveUser, onDeleteUser, onSaveCusto
       {activeTab === "customers" && (
         <>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12, gap: 12, flexWrap: "wrap" }}>
-            <input value={custSearch} onChange={e => setCustSearch(e.target.value)} placeholder="🔍 Search customers..." style={{ ...inputStyle, maxWidth: 300 }} />
+            <input value={custSearch} onChange={e => setCustSearch(e.target.value)} placeholder="🔍 Search customers..." className="db-search" style={{ ...inputStyle, maxWidth: 300 }} />
             <Button onClick={() => { setEditCust(null); setShowCustForm(true); }}>+ Add Customer</Button>
           </div>
           <Card>
             {filteredCustomers.length === 0 && <div style={{ textAlign: "center", padding: "40px 0", color: "var(--text-light)" }}>No customers found.</div>}
             <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
               {filteredCustomers.map(c => (
-                <div key={c.id} style={{ padding: "12px 16px", background: "var(--input-bg)", borderRadius: 10, border: "1px solid var(--border)", display: "flex", alignItems: "center", gap: 14 }}>
+                <div key={c.id} className="item-row" style={{ padding: "12px 16px", background: "var(--input-bg)", borderRadius: 10, border: "1px solid var(--border)", display: "flex", alignItems: "center", gap: 14 }}>
                   <div style={{ width: 36, height: 36, borderRadius: 10, background: "linear-gradient(135deg,#7C3AED,#5B21B6)", display: "flex", alignItems: "center", justifyContent: "center", color: "#fff", fontWeight: 700, fontSize: 14, flexShrink: 0 }}>
                     {c.name[0].toUpperCase()}
                   </div>
@@ -1390,7 +1520,7 @@ function AdminDatabase({ users, customers, onSaveUser, onDeleteUser, onSaveCusto
                     <div style={{ fontWeight: 600, fontSize: 14, color: "var(--text-main)" }}>{c.name}</div>
                     <div style={{ fontSize: 12, color: "var(--text-light)" }}>{c.code ? `Code: ${c.code}` : ""}{c.location ? ` · ${c.location}` : ""}</div>
                   </div>
-                  <div style={{ display: "flex", gap: 6 }}>
+                  <div className="item-side item-actions" style={{ display: "flex", gap: 6 }}>
                     <Button small variant="outline" onClick={() => { setEditCust(c); setShowCustForm(true); }}>✏️ Edit</Button>
                     <Button small variant="danger" onClick={() => onDeleteCustomer(c.id)}>🗑️</Button>
                   </div>
@@ -1427,7 +1557,7 @@ function EngineerFormModal({ editItem, onSave, onClose, existingIds }) {
   };
 
   return (
-    <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.5)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 3000, padding: 16 }}>
+    <div className="modal-overlay" style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.5)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 3000, padding: 16 }}>
       <Card style={{ width: "100%", maxWidth: 440 }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 20 }}>
           <h3 style={{ margin: 0, fontSize: 18, fontWeight: 700 }}>👷 {editItem ? "Edit Engineer" : "Add Engineer"}</h3>
@@ -1465,14 +1595,14 @@ function CustomerFormModal({ editItem, onSave, onClose }) {
   };
 
   return (
-    <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.5)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 3000, padding: 16 }}>
+    <div className="modal-overlay" style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.5)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 3000, padding: 16 }}>
       <Card style={{ width: "100%", maxWidth: 420 }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 20 }}>
           <h3 style={{ margin: 0, fontSize: 18, fontWeight: 700 }}>👥 {editItem ? "Edit Customer" : "Add Customer"}</h3>
           <button onClick={onClose} style={{ background: "none", border: "none", fontSize: 20, cursor: "pointer", color: "var(--text-light)" }}>✕</button>
         </div>
         <Field label="Customer Name *"><input value={name} onChange={e => setName(e.target.value)} placeholder="e.g. BSNL Kochi" style={inputStyle} /></Field>
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+        <div className="form-grid" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
           <Field label="Customer Code"><input value={code} onChange={e => setCode(e.target.value)} placeholder="e.g. BSN-001" style={inputStyle} /></Field>
           <Field label="Location"><input value={location} onChange={e => setLocation(e.target.value)} placeholder="e.g. Ernakulam" style={inputStyle} /></Field>
         </div>
@@ -1490,7 +1620,18 @@ function ExpenseReportModal({ engineers, expenses, receivedFunds, requests, onCl
   const [selEng, setSelEng] = useState("");
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
+  const [fyA, setFyA] = useState("");
+  const [fyB, setFyB] = useState("");
   const [loading, setLoading] = useState(false);
+
+  // Pick a financial year (or a range of them) — fills the From / To dates (1 Apr → 31 Mar).
+  const fyOptions = fyListFrom([...expenses.map(e => e.date), ...requests.map(r => r.date), ...receivedFunds.map(f => f.date)]);
+  const pickFY = (a, b) => {
+    if (a === "") { setFyA(""); setFyB(""); setDateFrom(""); setDateTo(""); return; }
+    const na = +a;
+    const nb = Math.max(na, b === "" ? na : +b);
+    setFyA(String(na)); setFyB(String(nb)); setDateFrom(fyStart(na)); setDateTo(fyEnd(nb));
+  };
 
   const engineer = engineers.find(e => e.id === selEng) || null;
   const filtered = expenses.filter(e => {
@@ -1525,7 +1666,7 @@ function ExpenseReportModal({ engineers, expenses, receivedFunds, requests, onCl
   };
 
   return (
-    <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.5)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 3000, padding: 16 }}>
+    <div className="modal-overlay" style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.5)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 3000, padding: 16 }}>
       <Card style={{ width: "100%", maxWidth: 500 }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 20 }}>
           <h3 style={{ margin: 0, fontSize: 18, fontWeight: 700 }}>📥 Download Expense Report</h3>
@@ -1537,14 +1678,28 @@ function ExpenseReportModal({ engineers, expenses, receivedFunds, requests, onCl
             {engineers.map(e => <option key={e.id} value={e.id}>{e.name}</option>)}
           </select>
         </Field>
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
-          <Field label="Date From"><input type="date" value={dateFrom} onChange={e => setDateFrom(e.target.value)} style={inputStyle} /></Field>
-          <Field label="Date To"><input type="date" value={dateTo} onChange={e => setDateTo(e.target.value)} style={inputStyle} /></Field>
+        <div className="form-grid" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+          <Field label="Financial Year — From">
+            <select value={fyA} onChange={e => pickFY(e.target.value, fyB)} style={inputStyle}>
+              <option value="">Any (use dates below)</option>
+              {fyOptions.map(y => <option key={y} value={y}>{fyLabel(y)}</option>)}
+            </select>
+          </Field>
+          <Field label="Financial Year — To">
+            <select value={fyB} onChange={e => pickFY(fyA || e.target.value, e.target.value)} style={inputStyle}>
+              <option value="">Same as From</option>
+              {fyOptions.map(y => <option key={y} value={y}>{fyLabel(y)}</option>)}
+            </select>
+          </Field>
+        </div>
+        <div className="form-grid" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+          <Field label="Date From"><input type="date" value={dateFrom} onChange={e => { setDateFrom(e.target.value); setFyA(""); setFyB(""); }} style={inputStyle} /></Field>
+          <Field label="Date To"><input type="date" value={dateTo} onChange={e => { setDateTo(e.target.value); setFyA(""); setFyB(""); }} style={inputStyle} /></Field>
         </div>
 
         <div style={{ background: "var(--input-bg)", borderRadius: 12, padding: 16, marginBottom: 16 }}>
           <div style={{ fontSize: 11, fontWeight: 700, color: "var(--text-muted)", textTransform: "uppercase", marginBottom: 10 }}>Report Preview</div>
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+          <div className="form-grid" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
             {[
               ["Target", engineer?.name || "All Engineers"],
               ["Expenses in range", filtered.length + " entries"],
@@ -1581,18 +1736,18 @@ function ReceivedFundModal({ onSave, onClose, editItem }) {
   };
 
   return (
-    <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.5)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 3000, padding: 16, overflowY: "auto" }}>
+    <div className="modal-overlay" style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.5)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 3000, padding: 16, overflowY: "auto" }}>
       <Card style={{ width: "100%", maxWidth: 480, margin: "auto" }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 20 }}>
           <h3 style={{ margin: 0, fontSize: 18, fontWeight: 700 }}>💵 {editItem ? "Edit" : "Add"} Received Fund</h3>
           <button onClick={onClose} style={{ background: "none", border: "none", fontSize: 20, cursor: "pointer", color: "var(--text-light)" }}>✕</button>
         </div>
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+        <div className="form-grid" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
           <Field label="Amount Received (₹)"><input type="number" value={amount} onChange={e => setAmount(e.target.value)} placeholder="0.00" style={inputStyle} /></Field>
           <Field label="Received Date"><input type="date" value={date} onChange={e => setDate(e.target.value)} style={inputStyle} /></Field>
         </div>
         <Field label="Purpose"><input value={purpose} onChange={e => setPurpose(e.target.value)} placeholder="Purpose of this fund" style={inputStyle} /></Field>
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+        <div className="form-grid" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
           <Field label="PFR No."><input value={pfrNo} onChange={e => setPfrNo(e.target.value)} placeholder="PFR number" style={inputStyle} /></Field>
           <Field label="Source / From"><input value={source} onChange={e => setSource(e.target.value)} placeholder="Fund source" style={inputStyle} /></Field>
         </div>
@@ -1612,14 +1767,22 @@ function AdminReviewModal({ item, type, onClose, onApprove, onReject, onComment,
   const [date, setDate] = useState(item.date || "");
   const [comment, setComment] = useState("");
   const [showCommentError, setShowCommentError] = useState(false);
+  // Fund requests (and direct funds) record WHO transferred the money — same choices as the engineer's "Received Fund" form.
+  const isFund = type !== "expense";
+  const prevFrom = item.receivedFrom || "";
+  const [from, setFrom] = useState(FUND_SOURCES.includes(prevFrom) ? prevFrom : prevFrom ? "Other" : "");
+  const [otherName, setOtherName] = useState(FUND_SOURCES.includes(prevFrom) ? "" : prevFrom);
+  const [showFromError, setShowFromError] = useState(false);
+  const finalFrom = from === "Other" ? otherName.trim() : from;
   const amountChanged = parseFloat(amount) !== item.amount;
   const customerChanged = item.customer !== undefined && customer !== (item.customer || "");
   const dateChanged = date !== item.date;
   const changed = amountChanged || customerChanged || dateChanged;
 
   const handleApprove = () => {
+    if (isFund && !finalFrom) { setShowFromError(true); return; }
     if (changed && !comment.trim()) { setShowCommentError(true); return; }
-    onApprove(item.id, parseFloat(amount), comment, item.amount, customer, item.customer, date, item.date);
+    onApprove(item.id, parseFloat(amount), comment, item.amount, customer, item.customer, date, item.date, isFund ? finalFrom : undefined);
     onClose();
   };
 
@@ -1631,7 +1794,7 @@ function AdminReviewModal({ item, type, onClose, onApprove, onReject, onComment,
   };
 
   return (
-    <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.5)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 3000, padding: 16 }}>
+    <div className="modal-overlay" style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.5)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 3000, padding: 16 }}>
       <Card style={{ width: "100%", maxWidth: 420, maxHeight: "90vh", overflowY: "auto" }}>
         <h3 style={{ margin: "0 0 16px", fontSize: 18, fontWeight: 700 }}>Review {type === "expense" ? "Expense" : "Fund Request"}</h3>
         <div style={{ background: "var(--input-bg)", padding: 12, borderRadius: 8, marginBottom: 16, fontSize: 13, color: "var(--text-main)" }}>
@@ -1650,6 +1813,24 @@ function AdminReviewModal({ item, type, onClose, onApprove, onReject, onComment,
           <div style={{ background: "#FFFBEB", border: "1px solid #FDE68A", borderRadius: 8, padding: "10px 12px", marginBottom: 14, fontSize: 13 }}>
             <span style={{ color: "#92400E", fontWeight: 600 }}>⚠️ Amount edited:</span> <span style={{ color: "#78350F" }}>{fmt(item.amount)} → {fmt(parseFloat(amount) || 0)}</span>
           </div>
+        )}
+        {isFund && (
+          <Field label="Transferred From *">
+            <select value={from} onChange={e => { setFrom(e.target.value); setShowFromError(false); }}
+              style={{ ...inputStyle, ...(showFromError && !finalFrom ? { border: "1.5px solid #EF4444" } : {}) }}>
+              <option value="">Select who transferred...</option>
+              {FUND_SOURCES.map(n => <option key={n} value={n}>{n}</option>)}
+              <option value="Other">Other</option>
+            </select>
+          </Field>
+        )}
+        {isFund && from === "Other" && (
+          <Field label="Name *">
+            <input value={otherName} onChange={e => { setOtherName(e.target.value); setShowFromError(false); }} placeholder="Enter name" style={inputStyle} />
+          </Field>
+        )}
+        {isFund && showFromError && !finalFrom && (
+          <div style={{ color: "#EF4444", fontSize: 12, margin: "-6px 0 14px" }}>⚠️ Select who transferred the money before approving.</div>
         )}
         {item.customer !== undefined && (
           <Field label="Customer">
@@ -1708,14 +1889,14 @@ function FundRequestForm({ user, onSubmit, onClose, customers }) {
   };
 
   return (
-    <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.5)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 1000, padding: 16 }}>
+    <div className="modal-overlay" style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.5)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 1000, padding: 16 }}>
       <Card style={{ width: "100%", maxWidth: 460, maxHeight: "90vh", overflowY: "auto" }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 20 }}>
           <h3 style={{ margin: 0, fontSize: 18, fontWeight: 700 }}>💰 Request Funds</h3>
           <button onClick={onClose} style={{ background: "none", border: "none", fontSize: 20, cursor: "pointer", color: "var(--text-light)" }}>✕</button>
         </div>
         
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+        <div className="form-grid" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
           <Field label="Customer *">
             <CustomerDropdown value={customer} onChange={setCustomer} customers={customers} />
           </Field>
@@ -1726,7 +1907,7 @@ function FundRequestForm({ user, onSubmit, onClose, customers }) {
 
         <div style={{ background: "var(--input-bg)", padding: 16, borderRadius: 12, marginBottom: 14 }}>
           <label style={{ display: "block", fontSize: 11, fontWeight: 700, color: "var(--text-muted)", marginBottom: 10, textTransform: "uppercase" }}>Expense Breakdown</label>
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+          <div className="form-grid" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
             {CATEGORIES.map(c => (
               <div key={c.id}>
                 <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, marginBottom: 4, color: "var(--text-main)" }}>{c.icon} {c.label}</label>
@@ -1826,6 +2007,7 @@ function ExpenseForm({ user, availableBalance, onSubmit, onClose, editItem, cust
       attachName: attachments[0]?.name,   // legacy compat
       customer, type: "expense", status: "pending",
       createdAt: editItem?.createdAt || Date.now(), editLog,
+      ...(editItem?.submitted ? { submitted: true, submittedAt: editItem.submittedAt || null, submittedBy: editItem.submittedBy || "" } : {}),
     });
     onClose();
   };
@@ -1836,7 +2018,7 @@ function ExpenseForm({ user, availableBalance, onSubmit, onClose, editItem, cust
   const canAddMore = attachments.length < MAX_BILLS;
 
   return (
-    <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.5)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 1000, padding: 16, overflowY: "auto" }}>
+    <div className="modal-overlay" style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.5)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 1000, padding: 16, overflowY: "auto" }}>
       <Card style={{ width: "100%", maxWidth: 500, margin: "auto" }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 20 }}>
           <h3 style={{ margin: 0, fontSize: 18, fontWeight: 700 }}>{editItem ? "✏️ Edit Expense" : "🧾 Add Expense"}</h3>
@@ -1845,7 +2027,7 @@ function ExpenseForm({ user, availableBalance, onSubmit, onClose, editItem, cust
         <div style={{ background: "rgba(59, 130, 246, 0.1)", borderRadius: 10, padding: "10px 14px", marginBottom: 16, fontSize: 13, border: "1px solid rgba(59, 130, 246, 0.2)" }}>
           Available Balance: <strong style={{ color: "#D4A017" }}>{fmt(availableBalance)}</strong>
         </div>
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+        <div className="form-grid" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
           <Field label="Category">
             <select value={category} onChange={e => setCategory(e.target.value)} style={inputStyle}>
               {CATEGORIES.map(c => <option key={c.id} value={c.id}>{c.icon} {c.label}</option>)}
@@ -1943,7 +2125,7 @@ function CommentModal({ item, onSave, onClose }) {
     onClose();
   };
   return (
-    <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.5)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 3000, padding: 16 }}>
+    <div className="modal-overlay" style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.5)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 3000, padding: 16 }}>
       <Card style={{ width: "100%", maxWidth: 420 }}>
         <h3 style={{ margin: "0 0 12px", fontSize: 18, fontWeight: 700 }}>💬 Comment</h3>
         <div style={{ background: "var(--input-bg)", padding: 12, borderRadius: 8, marginBottom: 16, fontSize: 13, color: "var(--text-main)" }}>
@@ -1971,7 +2153,7 @@ function CommentModal({ item, onSave, onClose }) {
 function ConfirmDeleteModal({ item, itemType, onConfirm, onClose }) {
   const label = itemType === "request" ? (item.source === "direct" ? `received fund of ${fmt(item.amount)}` : `fund request of ${fmt(item.amount)}`) : itemType === "received" ? `received fund of ${fmt(item.amount)}` : `expense "${item.description}" (${fmt(item.amount)})`;
   return (
-    <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.5)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 3000, padding: 16 }}>
+    <div className="modal-overlay" style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.5)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 3000, padding: 16 }}>
       <Card style={{ width: "100%", maxWidth: 360 }}>
         <h3 style={{ margin: "0 0 12px", fontSize: 18, fontWeight: 700 }}>🗑️ Delete</h3>
         <p style={{ fontSize: 14, color: "var(--text-muted)", margin: "0 0 20px" }}>Are you sure you want to delete the {label} by <strong>{item.engineerName || "Admin"}</strong>? This cannot be undone.</p>
@@ -1984,7 +2166,7 @@ function ConfirmDeleteModal({ item, itemType, onConfirm, onClose }) {
   );
 }
 
-function ExpenseList({ expenses, onEdit, onComment, onViewAttachment, onReview, onDelete, isAdmin, filter, isReadOnly, sortBy = "date" }) {
+function ExpenseList({ expenses, onEdit, onComment, onViewAttachment, onReview, onDelete, onToggleSubmitted, isAdmin, filter, isReadOnly, sortBy = "date" }) {
   const cat = (id) => CATEGORIES.find(c => c.id === id) || CATEGORIES[3];
   
   const filtered = expenses
@@ -2010,13 +2192,14 @@ function ExpenseList({ expenses, onEdit, onComment, onViewAttachment, onReview, 
         const hasEditLog = exp.editLog && exp.editLog.length > 0;
         const amountWasEdited = hasEditLog && exp.editLog.some(entry => parseFloat(entry.before) !== parseFloat(entry.after) || (entry.customerBefore !== undefined && entry.customerBefore !== entry.customerAfter));
         return (
-          <div key={exp.id} style={{ padding: "14px 16px", background: "var(--input-bg)", borderRadius: 12, border: "1px solid var(--border)" }}>
-            <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
+          <div key={exp.id} className="item-card" style={{ padding: "14px 16px", background: exp.submitted ? "rgba(34,197,94,0.07)" : "var(--input-bg)", borderRadius: 12, border: exp.submitted ? "1px solid rgba(34,197,94,0.55)" : "1px solid var(--border)", boxShadow: exp.submitted ? "inset 4px 0 0 #22C55E" : "none" }}>
+            <div className="item-row" style={{ display: "flex", alignItems: "center", gap: 14 }}>
               <div style={{ width: 40, height: 40, borderRadius: 10, background: c.color + "20", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 18, flexShrink: 0 }}>{c.icon}</div>
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 2, flexWrap: "wrap" }}>
                   <span style={{ fontWeight: 600, fontSize: 14, color: "var(--text-main)" }}>{exp.description}</span>
                   <Badge status={exp.status} />
+                  {exp.submitted && <span style={{ fontSize: 10, background: "rgba(34,197,94,0.18)", color: "#4ADE80", padding: "1px 8px", borderRadius: 10, fontWeight: 700, border: "1px solid rgba(34,197,94,0.45)" }}>✔ SUBMITTED</span>}
                   {amountWasEdited && <span style={{ fontSize: 10, background: "#FEF3C7", color: "#92400E", padding: "1px 7px", borderRadius: 10, fontWeight: 700 }}>EDITED</span>}
                 </div>
                 <div style={{ fontSize: 12, color: "var(--text-light)" }}>
@@ -2025,9 +2208,9 @@ function ExpenseList({ expenses, onEdit, onComment, onViewAttachment, onReview, 
                   {isAdmin && <> · <span style={{ color: "var(--text-muted)" }}>{exp.engineerName}</span></>}
                 </div>
               </div>
-              <div style={{ textAlign: "right", flexShrink: 0 }}>
+              <div className="item-side" style={{ textAlign: "right", flexShrink: 0 }}>
                 <div style={{ fontWeight: 700, fontSize: 15, color: "#EF4444" }}>-{fmt(exp.amount)}</div>
-                <div style={{ display: "flex", gap: 4, justifyContent: "flex-end", marginTop: 4, flexWrap: "wrap" }}>
+                <div className="item-actions" style={{ display: "flex", gap: 4, justifyContent: "flex-end", marginTop: 4, flexWrap: "wrap" }}>
                   {(exp.attachments?.length > 0 || exp.attachment) && (
                     <Button small variant="outline" onClick={() => onViewAttachment(exp)}>
                       📎 {exp.attachments?.length > 1 ? `Bills (${exp.attachments.length})` : "Bill"}
@@ -2037,6 +2220,12 @@ function ExpenseList({ expenses, onEdit, onComment, onViewAttachment, onReview, 
                     <Button small variant="ghost" onClick={() => downloadAttachment(exp, 0)}>⬇️</Button>
                   )}
                   
+                  {!isReadOnly && isAdmin && onToggleSubmitted && (
+                    <Button small variant={exp.submitted ? "success" : "outline"} onClick={() => onToggleSubmitted(exp)}
+                      style={exp.submitted ? { border: "1.5px solid #22C55E" } : undefined}>
+                      {exp.submitted ? "✔ Submitted" : "☐ Submitted"}
+                    </Button>
+                  )}
                   {!isReadOnly && !isAdmin && onComment && <Button small variant="ghost" onClick={() => onComment(exp)}>💬 Comment</Button>}
                   {!isReadOnly && !isAdmin && exp.status === "pending" && <Button small variant="outline" onClick={() => onEdit(exp)}>Edit</Button>}
                   {!isReadOnly && isAdmin && exp.status !== "rejected" && <Button small variant="primary" onClick={() => onReview(exp)}>{exp.status === "approved" ? "Edit" : "Review"}</Button>}
@@ -2101,7 +2290,7 @@ function DirectFundForm({ user, onSubmit, onClose }) {
   };
 
   return (
-    <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.5)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 1000, padding: 16 }}>
+    <div className="modal-overlay" style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.5)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 1000, padding: 16 }}>
       <Card style={{ width: "100%", maxWidth: 420 }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
           <h3 style={{ margin: 0, fontSize: 18, fontWeight: 700 }}>💵 Add Received Fund</h3>
@@ -2110,7 +2299,7 @@ function DirectFundForm({ user, onSubmit, onClose }) {
         <p style={{ margin: "0 0 16px", fontSize: 12, color: "var(--text-muted)" }}>
           Use this when the admin sent you money without a fund request. It is added to your balance now and the admin will verify it.
         </p>
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+        <div className="form-grid" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
           <Field label="Amount (₹) *">
             <input type="number" value={amount} onChange={e => { setAmount(e.target.value); setErr(false); }} placeholder="0.00" style={inputStyle} />
           </Field>
@@ -2121,8 +2310,7 @@ function DirectFundForm({ user, onSubmit, onClose }) {
         <Field label="Received From *">
           <select value={from} onChange={e => { setFrom(e.target.value); setErr(false); }} style={inputStyle}>
             <option value="">Select...</option>
-            <option value="Mubashir">Mubashir</option>
-            <option value="Boban">Boban</option>
+            {FUND_SOURCES.map(n => <option key={n} value={n}>{n}</option>)}
             <option value="Other">Other</option>
           </select>
         </Field>
@@ -2174,7 +2362,7 @@ function RequestList({ requests, isAdmin, engineerId, filter, onReview, onDelete
 
         return (
           <div key={req.id} style={{ padding: "14px 16px", background: "var(--input-bg)", borderRadius: 12, border: "1px solid var(--border)" }}>
-            <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
+            <div className="item-row" style={{ display: "flex", alignItems: "center", gap: 14 }}>
               <div style={{ width: 40, height: 40, borderRadius: 10, background: "rgba(59, 130, 246, 0.1)", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 18, flexShrink: 0 }}>{req.category === "multiple" ? "💸" : c.icon}</div>
               <div style={{ flex: 1 }}>
                 
@@ -2202,7 +2390,7 @@ function RequestList({ requests, isAdmin, engineerId, filter, onReview, onDelete
                 
                 <div style={{ fontSize: 13, color: "var(--text-muted)" }}>{req.reason}</div>
                 {req.customer && <div style={{ fontSize: 12, color: "#7C3AED", fontWeight: 600, marginTop: 2 }}>👥 {req.customer}</div>}
-                {req.source === "direct" && req.receivedFrom && <div style={{ fontSize: 12, color: "#7C3AED", fontWeight: 600, marginTop: 2 }}>👤 Received from: {req.receivedFrom}</div>}
+                {req.receivedFrom && (req.source === "direct" || req.status === "approved") && <div style={{ fontSize: 12, color: "#7C3AED", fontWeight: 600, marginTop: 2 }}>👤 {req.source === "direct" ? "Received from" : "Transferred from"}: {req.receivedFrom}</div>}
                 {isAdmin && <div style={{ fontSize: 12, color: "var(--text-light)", marginTop: 2 }}>By: {req.engineerName} · {req.date}</div>}
                 {(() => {
                   const last = hasEditLog ? [...req.editLog].reverse().find(e => e.comment) : null;
@@ -2213,7 +2401,7 @@ function RequestList({ requests, isAdmin, engineerId, filter, onReview, onDelete
                   ) : null;
                 })()}
               </div>
-              <div style={{ flexShrink: 0, display: "flex", gap: 6 }}>
+              <div className="item-side item-actions" style={{ flexShrink: 0, display: "flex", gap: 6 }}>
                 {!isReadOnly && isAdmin && req.source === "direct" && req.status !== "rejected" && !req.verified && onVerify && <Button small variant="success" onClick={() => onVerify(req)}>✔ Verify</Button>}
                 {!isReadOnly && isAdmin && req.status !== "rejected" && <Button small variant="primary" onClick={() => onReview(req)}>{req.status === "approved" ? "Edit" : "Review"}</Button>}
                 {!isReadOnly && isAdmin && <Button small variant="danger" onClick={() => onDelete(req)}>🗑️</Button>}
@@ -2262,7 +2450,7 @@ function ReceivedFundList({ funds, onEdit, onDelete, filter, isReadOnly }) {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
       {filtered.map(f => (
-        <div key={f.id} style={{ padding: "14px 16px", background: "var(--input-bg)", borderRadius: 12, border: "1px solid var(--border)", display: "flex", alignItems: "center", gap: 14 }}>
+        <div key={f.id} className="item-row" style={{ padding: "14px 16px", background: "var(--input-bg)", borderRadius: 12, border: "1px solid var(--border)", display: "flex", alignItems: "center", gap: 14 }}>
           <div style={{ width: 40, height: 40, borderRadius: 10, background: "rgba(16, 185, 129, 0.1)", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 20, flexShrink: 0 }}>💵</div>
           <div style={{ flex: 1 }}>
             <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 3, flexWrap: "wrap" }}>
@@ -2276,7 +2464,7 @@ function ReceivedFundList({ funds, onEdit, onDelete, filter, isReadOnly }) {
             </div>
           </div>
           {!isReadOnly && (
-            <div style={{ display: "flex", gap: 6, flexShrink: 0 }}>
+            <div className="item-side item-actions" style={{ display: "flex", gap: 6, flexShrink: 0 }}>
               <Button small variant="outline" onClick={() => onEdit(f)}>✏️ Edit</Button>
               <Button small variant="danger" onClick={() => onDelete(f)}>🗑️</Button>
             </div>
@@ -2300,7 +2488,7 @@ function FundSummaryCard({ expenses, requests, receivedFunds, dashFilter }) {
 
   return (
     <Card style={{ marginBottom: 20, background: "linear-gradient(135deg,#0F172A,#1E1B4B)", border: "none", color: "#fff" }}>
-      <div style={{ display: "flex", justifyContent: "space-around", alignItems: "center", flexWrap: "wrap", gap: 16, marginBottom: totalReceived > 0 ? 16 : 0 }}>
+      <div className="summary-row" style={{ display: "flex", justifyContent: "space-around", alignItems: "center", flexWrap: "wrap", gap: 16, marginBottom: totalReceived > 0 ? 16 : 0 }}>
         {[
           { label: "Received Fund", value: fmt(totalReceived), color: "#34D399" },
           { label: "Distributed", value: fmt(totalDisbursed), color: "#F59E0B" },
@@ -2338,7 +2526,7 @@ function EngineerGrid({ expenses, requests, dashFilter, engineers, onViewEnginee
         const pendingBills = engExps.filter(e => e.status === "pending").reduce((s, e) => s + e.amount, 0);
 
         // Carry-over: cumulative balance / reimbursement of ALL months before the selected month
-        const showPrev = dashFilter?.mode === "month" && !!dashFilter.month;
+        const showPrev = hasCarryOver(dashFilter);
         const prevBal = carryOverBefore(requests, expenses, eng.id, dashFilter);
         // This month / period on its own: funds − approved bills (negative = reimbursement due)
         const isFiltered = dashFilter?.mode !== "all";
@@ -2418,18 +2606,26 @@ export default function App() {
   const [deleteItem, setDeleteItem] = useState(null);
   const [deleteItemType, setDeleteItemType] = useState("expense");
 
-  const [dashFilter, setDashFilter] = useState({ mode: "all", month: monthOf(today()), from: today(), to: today() });
+  const [dashFilter, setDashFilter] = useState(newDateFilter);
   const [filterStatus, setFilterStatus] = useState("all");
   const [filterEngineer, setFilterEngineer] = useState("");
   const [filterCustomer, setFilterCustomer] = useState("");
   const [expenseSortBy, setExpenseSortBy] = useState("date");
-  const [tabDateFilter, setTabDateFilter] = useState({ mode: "all", month: monthOf(today()), from: today(), to: today() });
-  const [rfDateFilter, setRfDateFilter] = useState({ mode: "all", month: monthOf(today()), from: today(), to: today() });
+  const [tabDateFilter, setTabDateFilter] = useState(newDateFilter);
+  const [rfDateFilter, setRfDateFilter] = useState(newDateFilter);
+  const [rfType, setRfType] = useState("all");   // engineer Received Fund tab: all | request | direct
 
   // ── NOTIFICATIONS ──
   const { toasts, dismissToast, notifHistory, unread, addNotif, clearHistory, markRead, permGranted, stopSound, urgentAlert } = useNotifications(user);
   const [showNotifPanel, setShowNotifPanel] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
+
+  // Make sure phones render at device width (otherwise none of the mobile layout applies).
+  useEffect(() => {
+    let m = document.querySelector('meta[name="viewport"]');
+    if (!m) { m = document.createElement("meta"); m.name = "viewport"; document.head.appendChild(m); }
+    m.content = "width=device-width, initial-scale=1, viewport-fit=cover";
+  }, []);
 
   // Track previous snapshot states to detect real changes
   const prevExpenses = useRef(null);
@@ -2480,7 +2676,7 @@ export default function App() {
               addNotif({ title: "✔ Fund Verified", body: `Admin verified your received fund of ₹${Number(req.amount).toLocaleString("en-IN")}.`, icon: "✔", type: "success" });
             } else if (prev.status !== req.status && req.engineerId === user.id && req.source !== "direct") {
               if (req.status === "approved") {
-                addNotif({ title: "✅ Fund Request Approved", body: `Your request for ₹${Number(req.amount).toLocaleString("en-IN")} was approved!`, icon: "✅", type: "success" });
+                addNotif({ title: "✅ Fund Request Approved", body: `Your request for ₹${Number(req.amount).toLocaleString("en-IN")} was approved!${req.receivedFrom ? ` Transferred by ${req.receivedFrom}.` : ""}`, icon: "✅", type: "success" });
               } else if (req.status === "rejected") {
                 addNotif({ title: "❌ Fund Request Rejected", body: `Your request for ₹${Number(req.amount).toLocaleString("en-IN")} — ${req.reason} was rejected.`, icon: "❌", type: "error" });
               }
@@ -2528,7 +2724,7 @@ export default function App() {
   const periodPrevBal = carryOverBefore(requests, expenses, activeUser.id, dashFilter); // earlier months (month filter only)
   const periodClosing = periodPrevBal + periodNet;
   const ledgerFiltered = dashFilter.mode !== "all";
-  const ledgerShowPrev = dashFilter.mode === "month" && !!dashFilter.month;
+  const ledgerShowPrev = hasCarryOver(dashFilter);
 
   const allMonths = Array.from(new Set([
     ...expenses.map(e => monthOf(e.date)),
@@ -2545,13 +2741,14 @@ export default function App() {
   const saveCustomer = async (c) => await setDoc(doc(db, "customers", c.id), c);
   const deleteCustomer = async (id) => await deleteDoc(doc(db, "customers", id));
 
-  const approveItem = async (col, id, finalAmount, comment, originalAmount, finalCustomer, originalCustomer, finalDate, originalDate) => {
+  const approveItem = async (col, id, finalAmount, comment, originalAmount, finalCustomer, originalCustomer, finalDate, originalDate, finalFrom) => {
     const updates = { status: "approved", amount: finalAmount };
     const existing = col === "expenses" ? expenses.find(e => e.id === id) : requests.find(r => r.id === id);
     const customerChanged = originalCustomer !== undefined && finalCustomer !== (originalCustomer || "");
     const dateChanged = originalDate !== undefined && finalDate !== originalDate;
     if (customerChanged) updates.customer = finalCustomer;
     if (dateChanged) updates.date = finalDate;
+    if (col === "requests" && finalFrom) updates.receivedFrom = finalFrom;   // who transferred the money
     if (finalAmount !== originalAmount || customerChanged || dateChanged || comment) {
       const log = [...(existing?.editLog || [])];
       const logEntry = { date: today(), before: originalAmount, after: finalAmount, comment: comment || "" };
@@ -2621,27 +2818,41 @@ export default function App() {
     }
   };
 
+  // Admin marks an expense's bill as submitted (turns green). Pressing again un-marks it (with a confirm).
+  const toggleExpenseSubmitted = async (exp) => {
+    const next = !exp.submitted;
+    if (!next && !window.confirm("Mark this expense as NOT submitted?")) return;
+    try {
+      await updateDoc(doc(db, "expenses", exp.id), next
+        ? { submitted: true, submittedAt: Date.now(), submittedBy: user?.name || "Admin" }
+        : { submitted: false, submittedAt: null, submittedBy: null });
+    } catch (err) {
+      console.error("Submitted toggle failed:", err);
+      alert(`Could not update: ${err.message || err}`);
+    }
+  };
+
   const pendingReqCount = requests.filter(r => r.status === "pending").length;
   const unverifiedFundCount = requests.filter(r => r.source === "direct" && r.status === "approved" && !r.verified).length;
   const pendingExpCount = expenses.filter(e => e.status === "pending").length;
 
   const adminTabs = [
-    { id: "dashboard", label: "Dashboard", icon: "📊" },
-    { id: "received", label: "Received Funds", icon: "💵" },
-    { id: "requests", label: `Requests${(pendingReqCount + unverifiedFundCount) ? ` (${pendingReqCount + unverifiedFundCount})` : ""}`, icon: "📋" },
-    { id: "expenses", label: `Expenses${pendingExpCount ? ` (${pendingExpCount})` : ""}`, icon: "🧾" },
-    { id: "database", label: "Database", icon: "🗄️" },
+    { id: "dashboard", label: "Dashboard", short: "Home", icon: "📊" },
+    { id: "received", label: "Received Funds", short: "Funds", icon: "💵" },
+    { id: "requests", label: `Requests${(pendingReqCount + unverifiedFundCount) ? ` (${pendingReqCount + unverifiedFundCount})` : ""}`, short: "Requests", badge: pendingReqCount + unverifiedFundCount, icon: "📋" },
+    { id: "expenses", label: `Expenses${pendingExpCount ? ` (${pendingExpCount})` : ""}`, short: "Expenses", badge: pendingExpCount, icon: "🧾" },
+    { id: "database", label: "Database", short: "Data", icon: "🗄️" },
   ];
   const engTabs = [
-    { id: "dashboard", label: "Dashboard", icon: "📊" },
-    { id: "requests", label: "Fund Requests", icon: "💰" },
-    { id: "received", label: "Received Fund", icon: "💵" },
-    { id: "expenses", label: "My Expenses", icon: "🧾" },
+    { id: "dashboard", label: "Dashboard", short: "Home", icon: "📊" },
+    { id: "requests", label: "Fund Requests", short: "Requests", icon: "💰" },
+    { id: "received", label: "Received Fund", short: "Received", icon: "💵" },
+    { id: "expenses", label: "My Expenses", short: "Expenses", icon: "🧾" },
   ];
   const tabs = (user.role === "admin" && !viewingAsEngineer) ? adminTabs : engTabs;
 
   const renderTabFilterUI = (showExpenseExtras) => (
-    <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center", marginBottom: 16 }}>
+    <div className="filter-bar" style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center", marginBottom: 16 }}>
       {isAdmin && <select value={filterEngineer} onChange={e => setFilterEngineer(e.target.value)} style={{ ...inputStyle, width: "auto", padding: "8px 12px" }}>
         <option value="">All Engineers</option>
         {engineers.map(u => <option key={u.id} value={u.id}>{u.name}</option>)}
@@ -2674,7 +2885,8 @@ export default function App() {
     setTab(id);
     setFilterStatus("all");
     setFilterEngineer("");
-    setTabDateFilter({ mode: "all", month: monthOf(today()), from: today(), to: today() });
+    setTabDateFilter(newDateFilter());
+    setRfType("all");
     setDrawerOpen(false);
   };
 
@@ -2692,7 +2904,7 @@ export default function App() {
 
       {/* SLIDE-OUT DRAWER */}
       <div style={{
-        position: "fixed", top: 0, left: 0, height: "100vh", width: 270,
+        position: "fixed", top: 0, left: 0, height: "100vh", width: 270, maxWidth: "85vw",
         background: "#0A0A0A", zIndex: 300, transform: drawerOpen ? "translateX(0)" : "translateX(-100%)",
         transition: "transform 0.25s cubic-bezier(0.4,0,0.2,1)",
         display: "flex", flexDirection: "column", boxShadow: "4px 0 32px rgba(0,0,0,0.7)",
@@ -2743,8 +2955,8 @@ export default function App() {
       </div>
 
       {/* TOP NAV BAR — Layer 1: App Identity Only */}
-      <div style={{ background: "#0A0A0A", padding: "0 20px", position: "sticky", top: 0, zIndex: 100, borderBottom: "1px solid #2A2416", boxShadow: "0 2px 20px rgba(0,0,0,0.6)" }}>
-        <div style={{ width: "100%", margin: 0, display: "flex", alignItems: "center", gap: 14, height: 56 }}>
+      <div className="top-bar" style={{ background: "#0A0A0A", padding: "0 20px", position: "sticky", top: 0, zIndex: 100, borderBottom: "1px solid #2A2416", boxShadow: "0 2px 20px rgba(0,0,0,0.6)" }}>
+        <div className="top-bar-inner" style={{ width: "100%", margin: 0, display: "flex", alignItems: "center", gap: 14, height: 56 }}>
 
           {/* Hamburger Button */}
           <button
@@ -2774,7 +2986,7 @@ export default function App() {
       </div>
 
       {/* PAGE TITLE BAR — Layer 2: Current Window Name */}
-      <div style={{ background: "#111008", borderBottom: "1px solid #2A2416", padding: "0 20px" }}>
+      <div className="title-bar" style={{ background: "#111008", borderBottom: "1px solid #2A2416", padding: "0 20px" }}>
         <div style={{ width: "100%", margin: 0, height: 36, display: "flex", alignItems: "center", gap: 8 }}>
           <span style={{ fontSize: 15 }}>{tabs.find(t => t.id === tab)?.icon}</span>
           <span style={{ color: "#A89060", fontWeight: 700, fontSize: 13, letterSpacing: "0.01em" }}>
@@ -2789,10 +3001,10 @@ export default function App() {
       </div>
 
       {/* CONTENT */}
-      <div style={{ width: "100%", margin: 0, padding: "28px 24px", boxSizing: "border-box" }}>
+      <div className="app-content" style={{ width: "100%", margin: 0, padding: "28px 24px", boxSizing: "border-box" }}>
 
         {isReadOnly && (
-          <div style={{ background: "#FEF2F2", border: "1px solid #F87171", color: "#991B1B", padding: "12px 20px", borderRadius: 12, marginBottom: 24, display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+          <div style={{ background: "#FEF2F2", border: "1px solid #F87171", color: "#991B1B", padding: "12px 20px", borderRadius: 12, marginBottom: 24, display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
             <span style={{ fontSize: 14 }}>⚠️ Viewing as <strong>{activeUser.name}</strong> (Read-Only Mode)</span>
             <Button small variant="danger" onClick={() => { setViewingAsEngineer(null); setTab("dashboard"); }}>Exit View</Button>
           </div>
@@ -2805,7 +3017,7 @@ export default function App() {
               <>
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 20, flexWrap: "wrap", gap: 12 }}>
                   <h2 style={{ margin: 0, fontSize: 22, fontWeight: 800, color: "#D4A017" }}>Welcome, {activeUser.name} 👋</h2>
-                  <div style={{ display: "flex", gap: 10, alignItems: "flex-end", flexWrap: "wrap" }}>
+                  <div className="head-actions" style={{ display: "flex", gap: 10, alignItems: "flex-end", flexWrap: "wrap" }}>
                     <div>
                       <div style={{ fontSize: 11, fontWeight: 700, color: "var(--text-muted)", textTransform: "uppercase", letterSpacing: "0.08em", marginBottom: 6 }}>Filter Period</div>
                       <DateRangeFilter filter={dashFilter} onChange={setDashFilter} allMonths={allMonths} />
@@ -2846,7 +3058,7 @@ export default function App() {
                     <h2 style={{ margin: "0 0 4px", fontSize: 22, fontWeight: 800, color: "#D4A017" }}>{isReadOnly ? `Profile: ${activeUser.name}` : `Welcome, ${activeUser.name} 👋`}</h2>
                     <p style={{ margin: 0, color: "var(--text-muted)", fontSize: 14 }}>{activeUser.department}</p>
                   </div>
-                  <div style={{ display: "flex", gap: 10, alignItems: "flex-end", flexWrap: "wrap" }}>
+                  <div className="head-actions" style={{ display: "flex", gap: 10, alignItems: "flex-end", flexWrap: "wrap" }}>
                     <div>
                       <div style={{ fontSize: 11, fontWeight: 700, color: "var(--text-muted)", textTransform: "uppercase", letterSpacing: "0.08em", marginBottom: 6 }}>Filter Period</div>
                       <DateRangeFilter filter={dashFilter} onChange={setDashFilter} allMonths={allMonths} />
@@ -2865,7 +3077,7 @@ export default function App() {
                     <h3 style={{ margin: 0, fontSize: 16, fontWeight: 700 }}>📒 My Ledger</h3>
                     <span style={{ fontSize: 12, color: "var(--text-light)" }}>{rangeLabel(dashFilter)}</span>
                   </div>
-                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 12 }}>
+                  <div className="stat-grid" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 12 }}>
                     {[
                       { label: "Approved Funds", value: fmt(periodApprovedFunds), color: "#10B981", icon: "💰" },
                       { label: "Approved Expenses", value: fmt(periodApprovedExpenses), color: "#EF4444", icon: "🧾" },
@@ -2918,7 +3130,7 @@ export default function App() {
               <Button variant="teal" onClick={() => { setEditReceivedFund(null); setShowReceivedFundModal(true); }}>+ Add Received Fund</Button>
             </div>
 
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 14, marginBottom: 20 }}>
+            <div className="stat-grid" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 14, marginBottom: 20 }}>
               {(() => {
                 const filtered = receivedFunds.filter(f => inRange(f.date, rfDateFilter));
                 const total = filtered.reduce((s, f) => s + f.amount, 0);
@@ -2950,32 +3162,39 @@ export default function App() {
           </>
         )}
 
-        {/* ── RECEIVED FUND (engineer): money sent by admin without a request ── */}
+        {/* ── RECEIVED FUND (engineer): money received via approved requests + money sent directly ── */}
         {tab === "received" && !isAdmin && (() => {
-          const myDirect = requests
-            .filter(r => r.source === "direct" && r.engineerId === activeUser.id && inRange(r.date, tabDateFilter))
+          const C_REQ = "#3B82F6", C_DIR = "#10B981";
+          const all = requests
+            .filter(r => r.engineerId === activeUser.id && inRange(r.date, tabDateFilter) && (r.source === "direct" || r.status === "approved"))
+            .map(r => ({ ...r, kind: r.source === "direct" ? "direct" : "request" }));
+          const shown = all
+            .filter(r => rfType === "all" || r.kind === rfType)
             .sort((a, b) => (new Date(b.date || 0) - new Date(a.date || 0)) || ((b.createdAt || 0) - (a.createdAt || 0)));
-          const counted = myDirect.filter(r => r.status === "approved");
-          const total = counted.reduce((s, r) => s + r.amount, 0);
-          const verifiedTotal = counted.filter(r => r.verified).reduce((s, r) => s + r.amount, 0);
-          const unverifiedTotal = total - verifiedTotal;
+          const counted = all.filter(r => r.status === "approved");
+          const sum = (list) => list.reduce((s, r) => s + r.amount, 0);
+          const total = sum(counted);
+          const viaReq = sum(counted.filter(r => r.kind === "request"));
+          const direct = sum(counted.filter(r => r.kind === "direct"));
+          const awaiting = sum(counted.filter(r => r.kind === "direct" && !r.verified));
           return (
             <>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16, flexWrap: "wrap", gap: 12 }}>
                 <div>
                   <h2 style={{ margin: "0 0 2px", fontSize: 22, fontWeight: 800 }}>💵 Received Fund</h2>
-                  <p style={{ margin: 0, fontSize: 13, color: "var(--text-muted)" }}>Funds the admin sent you without a request</p>
+                  <p style={{ margin: 0, fontSize: 13, color: "var(--text-muted)" }}>Funds received through approved requests and funds sent to you directly</p>
                 </div>
                 {!isReadOnly && <Button onClick={() => setShowDirectFundForm(true)}>+ Add Received Fund</Button>}
               </div>
 
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))", gap: 14, marginBottom: 20 }}>
+              <div className="stat-grid" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))", gap: 14, marginBottom: 14 }}>
                 {[
-                  { label: "Total Received", value: fmt(total), icon: "💵", color: "#10B981" },
-                  { label: "Verified by Admin", value: fmt(verifiedTotal), icon: "✔", color: "#10B981" },
-                  { label: "Awaiting Verification", value: fmt(unverifiedTotal), icon: "⏳", color: "#F59E0B" },
+                  { label: "Total Received", value: fmt(total), icon: "💰", color: "#D4A017" },
+                  { label: "Via Fund Request", value: fmt(viaReq), icon: "📋", color: C_REQ },
+                  { label: "Direct (no request)", value: fmt(direct), icon: "💵", color: C_DIR },
+                  { label: "Direct · Awaiting Verification", value: fmt(awaiting), icon: "⏳", color: "#F59E0B" },
                 ].map(c => (
-                  <Card key={c.label} style={{ padding: "16px 18px" }}>
+                  <Card key={c.label} style={{ padding: "16px 18px", borderTop: `3px solid ${c.color}` }}>
                     <div style={{ fontSize: 22, marginBottom: 6 }}>{c.icon}</div>
                     <div style={{ fontSize: 18, fontWeight: 800, color: c.color }}>{c.value}</div>
                     <div style={{ fontSize: 12, color: "var(--text-light)", marginTop: 2 }}>{c.label}</div>
@@ -2983,36 +3202,62 @@ export default function App() {
                 ))}
               </div>
 
-              <div style={{ marginBottom: 16 }}>
-                <DateRangeFilter filter={tabDateFilter} onChange={setTabDateFilter} allMonths={allMonths} />
+              <div style={{ display: "flex", gap: 16, flexWrap: "wrap", fontSize: 12, color: "var(--text-muted)", marginBottom: 14 }}>
+                <span><span style={{ display: "inline-block", width: 10, height: 10, borderRadius: 3, background: C_REQ, marginRight: 6 }} />Received via fund request</span>
+                <span><span style={{ display: "inline-block", width: 10, height: 10, borderRadius: 3, background: C_DIR, marginRight: 6 }} />Received directly (no request)</span>
+              </div>
+
+              <div className="filter-bar" style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center", marginBottom: 16 }}>
+                <select value={rfType} onChange={e => setRfType(e.target.value)} style={{ ...inputStyle, width: "auto", padding: "8px 12px" }}>
+                  <option value="all">All Received</option>
+                  <option value="request">Via Fund Request</option>
+                  <option value="direct">Direct (no request)</option>
+                </select>
+                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                  <DateRangeFilter filter={tabDateFilter} onChange={setTabDateFilter} allMonths={allMonths} />
+                </div>
               </div>
 
               <Card>
-                {myDirect.length === 0 ? (
+                {shown.length === 0 ? (
                   <div style={{ textAlign: "center", padding: "40px 0", color: "var(--text-light)", fontSize: 14 }}>No received funds recorded.</div>
                 ) : (
                   <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-                    {myDirect.map(r => (
-                      <div key={r.id} style={{ display: "flex", alignItems: "center", gap: 14, padding: "14px 16px", background: "var(--input-bg)", borderRadius: 12, border: "1px solid var(--border)" }}>
-                        <div style={{ width: 40, height: 40, borderRadius: 10, background: "rgba(16,185,129,0.1)", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 18, flexShrink: 0 }}>💵</div>
-                        <div style={{ flex: 1, minWidth: 0 }}>
-                          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 2 }}>
-                            <span style={{ fontWeight: 700, fontSize: 15, color: "#D4A017" }}>{fmt(r.amount)}</span>
-                            {r.status === "rejected"
-                              ? <Badge status="rejected" />
-                              : r.verified
-                                ? <span style={{ fontSize: 10, background: "#D1FAE5", color: "#065F46", padding: "1px 7px", borderRadius: 10, fontWeight: 700 }}>✔ VERIFIED</span>
-                                : <span style={{ fontSize: 10, background: "#FEF3C7", color: "#92400E", padding: "1px 7px", borderRadius: 10, fontWeight: 700 }}>⏳ AWAITING VERIFICATION</span>}
+                    {shown.map(r => {
+                      const isReq = r.kind === "request";
+                      const col = isReq ? C_REQ : C_DIR;
+                      const hasLog = r.editLog && r.editLog.length > 0;
+                      const origAmt = hasLog && r.editLog[0].before !== undefined ? r.editLog[0].before : r.amount;
+                      const amtEdited = isReq && parseFloat(origAmt) !== parseFloat(r.amount);
+                      return (
+                        <div key={r.id} className="item-row" style={{ display: "flex", alignItems: "center", gap: 14, padding: "14px 16px", background: isReq ? "rgba(59,130,246,0.07)" : "rgba(16,185,129,0.07)", borderRadius: 12, border: `1px solid ${isReq ? "rgba(59,130,246,0.35)" : "rgba(16,185,129,0.35)"}`, boxShadow: `inset 4px 0 0 ${col}` }}>
+                          <div style={{ width: 40, height: 40, borderRadius: 10, background: isReq ? "rgba(59,130,246,0.15)" : "rgba(16,185,129,0.15)", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 18, flexShrink: 0 }}>{isReq ? "📋" : "💵"}</div>
+                          <div style={{ flex: 1, minWidth: 0 }}>
+                            <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 2 }}>
+                              <span style={{ fontWeight: 800, fontSize: 15, color: col }}>{fmt(r.amount)}</span>
+                              {isReq
+                                ? <span style={{ fontSize: 10, background: "rgba(59,130,246,0.18)", color: "#60A5FA", padding: "1px 8px", borderRadius: 10, fontWeight: 700 }}>📋 VIA REQUEST</span>
+                                : <span style={{ fontSize: 10, background: "rgba(16,185,129,0.18)", color: "#34D399", padding: "1px 8px", borderRadius: 10, fontWeight: 700 }}>💵 DIRECT</span>}
+                              {!isReq && (r.status === "rejected"
+                                ? <Badge status="rejected" />
+                                : r.verified
+                                  ? <span style={{ fontSize: 10, background: "#D1FAE5", color: "#065F46", padding: "1px 7px", borderRadius: 10, fontWeight: 700 }}>✔ VERIFIED</span>
+                                  : <span style={{ fontSize: 10, background: "#FEF3C7", color: "#92400E", padding: "1px 7px", borderRadius: 10, fontWeight: 700 }}>⏳ AWAITING VERIFICATION</span>)}
+                            </div>
+                            {amtEdited && <div style={{ fontSize: 12, color: "var(--text-muted)", marginBottom: 2 }}><span style={{ textDecoration: "line-through" }}>Requested {fmt(origAmt)}</span> → approved {fmt(r.amount)}</div>}
+                            <div style={{ fontSize: 13, color: "var(--text-muted)" }}>{r.reason}</div>
+                            {r.customer && <div style={{ fontSize: 12, color: "#7C3AED", fontWeight: 600, marginTop: 2 }}>👥 {r.customer}</div>}
+                            {r.receivedFrom && <div style={{ fontSize: 12, color: "#7C3AED", fontWeight: 600, marginTop: 2 }}>👤 {isReq ? "Transferred from" : "Received from"}: {r.receivedFrom}</div>}
+                            <div style={{ fontSize: 12, color: "var(--text-light)", marginTop: 2 }}>{r.date}{!isReq && r.verified && r.verifiedBy ? ` · verified by ${r.verifiedBy}` : ""}</div>
                           </div>
-                          <div style={{ fontSize: 13, color: "var(--text-muted)" }}>{r.reason}</div>
-                          {r.receivedFrom && <div style={{ fontSize: 12, color: "#7C3AED", fontWeight: 600, marginTop: 2 }}>👤 Received from: {r.receivedFrom}</div>}
-                          <div style={{ fontSize: 12, color: "var(--text-light)", marginTop: 2 }}>{r.date}{r.verified && r.verifiedBy ? ` · verified by ${r.verifiedBy}` : ""}</div>
+                          {!isReadOnly && !isReq && !r.verified && r.status !== "rejected" && (
+                            <div className="item-side item-actions" style={{ flexShrink: 0, display: "flex", gap: 6 }}>
+                              <Button small variant="danger" onClick={() => { setDeleteItem(r); setDeleteItemType("request"); }}>🗑️</Button>
+                            </div>
+                          )}
                         </div>
-                        {!isReadOnly && !r.verified && r.status !== "rejected" && (
-                          <Button small variant="danger" onClick={() => { setDeleteItem(r); setDeleteItemType("request"); }}>🗑️</Button>
-                        )}
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 )}
               </Card>
@@ -3054,6 +3299,7 @@ export default function App() {
                 onViewAttachment={setViewAttachment}
                 onReview={exp => setReviewItem(exp)}
                 onDelete={exp => { setDeleteItem(exp); setDeleteItemType("expense"); }}
+                onToggleSubmitted={toggleExpenseSubmitted}
                 isAdmin={isAdmin}
                 isReadOnly={isReadOnly}
                 filter={{ dateRange: tabDateFilter, status: filterStatus, engineer: filterEngineer, customer: filterCustomer }}
@@ -3072,6 +3318,16 @@ export default function App() {
         )}
       </div>
 
+      {/* ── BOTTOM TAB BAR (phones / small tablets) ── */}
+      <nav className="bottom-nav" aria-label="Main navigation">
+        {tabs.map(t => (
+          <button key={t.id} className={`bn-item${tab === t.id ? " active" : ""}`} onClick={() => handleTabClick(t.id)}>
+            <span className="bn-ico">{t.icon}{t.badge > 0 && <span className="bn-badge">{t.badge}</span>}</span>
+            <span className="bn-lbl">{t.short || t.label}</span>
+          </button>
+        ))}
+      </nav>
+
       {/* ── MODALS ── */}
       {showDirectFundForm && !isReadOnly && !isAdmin && <DirectFundForm user={activeUser} onSubmit={addRequest} onClose={() => setShowDirectFundForm(false)} />}
       {showFundForm && !isReadOnly && <FundRequestForm user={activeUser} onSubmit={addRequest} onClose={() => setShowFundForm(false)} customers={customers} />}
@@ -3086,7 +3342,7 @@ export default function App() {
 
       {reviewItem && !isReadOnly && (
         <AdminReviewModal item={reviewItem} type={reviewItem.type} onClose={() => setReviewItem(null)} customers={customers}
-          onApprove={(id, amt, comment, origAmt, finalCustomer, origCustomer, finalDate, origDate) => approveItem(reviewItem.type === "expense" ? "expenses" : "requests", id, amt, comment, origAmt, finalCustomer, origCustomer, finalDate, origDate)}
+          onApprove={(id, amt, comment, origAmt, finalCustomer, origCustomer, finalDate, origDate, finalFrom) => approveItem(reviewItem.type === "expense" ? "expenses" : "requests", id, amt, comment, origAmt, finalCustomer, origCustomer, finalDate, origDate, finalFrom)}
           onReject={(id, comment) => rejectItem(reviewItem.type === "expense" ? "expenses" : "requests", id, comment)}
           onComment={(id, comment) => commentItem(reviewItem.type === "expense" ? "expenses" : "requests", id, comment)} />
       )}
