@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from "react";
-import { collection, onSnapshot, doc, setDoc, updateDoc, deleteDoc } from "firebase/firestore";
+import { collection, onSnapshot, doc, setDoc, updateDoc, deleteDoc, query, where } from "firebase/firestore";
 import { db } from "./firebase";
 
 // ─── GLOBAL STYLES (FONTS & DARK MODE & MOBILE COMPACT) ──────────────────────
@@ -324,11 +324,12 @@ const stampPdfBill = async (dataUrl, lines) => {
   return { url: "data:application/pdf;base64," + btoa(s), ext: "pdf" };
 };
 
-async function downloadAttachment(exp, idx = 0) {
+// Builds the stamped bill file for one attachment: { url (data URL), ext, baseName } or null.
+async function prepareBill(exp, idx = 0) {
   // Support both legacy single attachment and new multi-attachment array
   const attachList = exp.attachments || (exp.attachment ? [{ data: exp.attachment, name: exp.attachName }] : []);
   const item = attachList[idx];
-  if (!item) return;
+  if (!item || !item.data) return null;
 
   // File name: engineer name - expense date - customer name - amount
   const amt = Number(exp.amount || 0);
@@ -352,15 +353,91 @@ async function downloadAttachment(exp, idx = 0) {
     if (isImg) ({ url, ext } = await stampImageBill(item.data, lines));
     else if (isPdf) ({ url, ext } = await stampPdfBill(item.data, lines));
   } catch (err) {
-    console.error("Could not stamp bill, downloading original:", err);
+    console.error("Could not stamp bill, using original:", err);
   }
+  return { url, ext, baseName };
+}
 
+async function downloadAttachment(exp, idx = 0) {
+  const bill = await prepareBill(exp, idx);
+  if (!bill) return;
   const a = document.createElement("a");
-  a.href = url;
-  a.download = `${baseName}.${ext}`;
+  a.href = bill.url;
+  a.download = `${bill.baseName}.${bill.ext}`;
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
+}
+
+// The expenses the Expenses tab is showing for a given filter (shared by the list, select-all and ZIP download).
+function filterExpenses(expenses, filter, isAdmin) {
+  return expenses.filter(e => {
+    if (!inRange(e.date, filter.dateRange || { mode: "all" })) return false;
+    if (filter.status !== "all" && e.status !== filter.status) return false;
+    if (isAdmin && filter.engineer && e.engineerId !== filter.engineer) return false;
+    if (filter.customer && e.customer !== filter.customer) return false;
+    return true;
+  });
+}
+
+const expenseBillCount = (e) => e.attachments?.length || (e.attachment ? 1 : 0);
+
+// ZIP name from the engineer + month / date range, e.g. Expenses_Arun_2026-11.zip,
+// Expenses_All-Engineers_2026-11-01_to_2026-11-30.zip, Expenses_Arun_FY-2026-27.zip
+function expenseZipName({ engineerName, dateRange, customer, selectedOnly }) {
+  const f = dateRange || { mode: "all" };
+  let period = "All-Time";
+  if (f.mode === "month" && f.month) period = f.month;
+  else if (f.mode === "custom") period = `${f.from || "start"}_to_${f.to || "end"}`;
+  else if (f.mode === "fy") {
+    const a = f.fy ?? currentFY(), b = Math.max(a, f.fyTo ?? a);
+    period = a === b ? fyLabel(a).replace(/\s+/g, "-") : `${fyLabel(a).replace(/\s+/g, "-")}_to_${fyLabel(b).replace(/\s+/g, "-")}`;
+  }
+  return [
+    "Expenses",
+    safeFilePart(engineerName) || "All-Engineers",
+    period,
+    customer ? safeFilePart(customer) : null,
+    selectedOnly ? "selected" : null,
+  ].filter(Boolean).join("_") + ".zip";
+}
+
+// Packs every bill of the given expenses (stamped, named like the single download) into one ZIP.
+// With no engineer filter the bills are grouped into one folder per engineer.
+async function downloadExpensesZip({ expenses, zipName, groupByEngineer, onProgress }) {
+  const JSZip = await loadExternalScript("https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js", "JSZip");
+  const zip = new JSZip();
+  const used = new Set();
+  const jobs = [];
+  expenses.forEach(e => {
+    const n = expenseBillCount(e);
+    for (let i = 0; i < n; i++) jobs.push({ e, i });
+  });
+
+  let added = 0;
+  for (let k = 0; k < jobs.length; k++) {
+    onProgress?.(k + 1, jobs.length);
+    const { e, i } = jobs[k];
+    const bill = await prepareBill(e, i);
+    if (!bill || !bill.url.startsWith("data:")) continue;
+    const folder = groupByEngineer ? (safeFilePart(e.engineerName) || "Engineer") + "/" : "";
+    let name = `${folder}${bill.baseName}.${bill.ext}`, c = 2;
+    while (used.has(name)) name = `${folder}${bill.baseName}(${c++}).${bill.ext}`;
+    used.add(name);
+    zip.file(name, bill.url.split(",")[1], { base64: true });
+    added++;
+  }
+  if (!added) return 0;
+
+  const blob = await zip.generateAsync({ type: "blob", compression: "DEFLATE" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = zipName;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+  return added;
 }
 
 async function generateExpenseReportPDF({ engineer, expenses, receivedFunds, requests, dateFrom, dateTo }) {
@@ -2173,17 +2250,10 @@ function ConfirmDeleteModal({ item, itemType, onConfirm, onClose }) {
   );
 }
 
-function ExpenseList({ expenses, onEdit, onComment, onViewAttachment, onReview, onDelete, onToggleSubmitted, isAdmin, filter, isReadOnly, sortBy = "date" }) {
+function ExpenseList({ expenses, onEdit, onComment, onViewAttachment, onReview, onDelete, onToggleSubmitted, isAdmin, filter, isReadOnly, sortBy = "date", selectedIds, onToggleSelect }) {
   const cat = (id) => CATEGORIES.find(c => c.id === id) || CATEGORIES[3];
   
-  const filtered = expenses
-    .filter(e => {
-      if (!inRange(e.date, filter.dateRange || { mode: "all" })) return false;
-      if (filter.status !== "all" && e.status !== filter.status) return false;
-      if (isAdmin && filter.engineer && e.engineerId !== filter.engineer) return false;
-      if (filter.customer && e.customer !== filter.customer) return false;
-      return true;
-    })
+  const filtered = filterExpenses(expenses, filter, isAdmin)
     .sort((a, b) => {
       if (sortBy === "submitted") return (b.createdAt || 0) - (a.createdAt || 0);
       const dateDiff = new Date(b.date || 0) - new Date(a.date || 0);
@@ -2201,6 +2271,13 @@ function ExpenseList({ expenses, onEdit, onComment, onViewAttachment, onReview, 
         return (
           <div key={exp.id} className="item-card" style={{ padding: "14px 16px", background: exp.submitted ? "rgba(34,197,94,0.07)" : "var(--input-bg)", borderRadius: 12, border: exp.submitted ? "1px solid rgba(34,197,94,0.55)" : "1px solid var(--border)", boxShadow: exp.submitted ? "inset 4px 0 0 #22C55E" : "none" }}>
             <div className="item-row" style={{ display: "flex", alignItems: "center", gap: 14 }}>
+              {onToggleSelect && (
+                <input type="checkbox" aria-label="Select expense" checked={!!exp.submitted && (selectedIds?.includes(exp.id) || false)}
+                  disabled={!exp.submitted}
+                  title={exp.submitted ? "Select for ZIP download" : "Only submitted bills can be selected"}
+                  onChange={() => onToggleSelect(exp.id)}
+                  style={{ width: 18, height: 18, accentColor: "#D4A017", cursor: exp.submitted ? "pointer" : "not-allowed", opacity: exp.submitted ? 1 : 0.35, flexShrink: 0 }} />
+              )}
               <div style={{ width: 40, height: 40, borderRadius: 10, background: c.color + "20", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 18, flexShrink: 0 }}>{c.icon}</div>
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 2, flexWrap: "wrap" }}>
@@ -2622,6 +2699,9 @@ export default function App() {
   const [receivedFunds, setReceivedFunds] = useState([]);
   const [dbUsers, setDbUsers] = useState([]);
   const [customers, setCustomers] = useState([]);
+  // Which collections have delivered their first snapshot (so we never show "0" while data is still on its way)
+  const [loaded, setLoaded] = useState({ expenses: false, requests: false, receivedFunds: false, users: false, customers: false });
+  const markLoaded = (k) => setLoaded(p => (p[k] ? p : { ...p, [k]: true }));
 
   const [tab, setTab] = useState("dashboard");
   const [showFundForm, setShowFundForm] = useState(false);
@@ -2641,6 +2721,8 @@ export default function App() {
   const [filterStatus, setFilterStatus] = useState("all");
   const [filterEngineer, setFilterEngineer] = useState("");
   const [filterCustomer, setFilterCustomer] = useState("");
+  const [selectedExpIds, setSelectedExpIds] = useState([]);   // admin: expenses ticked for ZIP download
+  const [zipProgress, setZipProgress] = useState(null);     // null | { done, total }
   const [expenseSortBy, setExpenseSortBy] = useState("date");
   const [tabDateFilter, setTabDateFilter] = useState(newDateFilter);
   const [rfDateFilter, setRfDateFilter] = useState(newDateFilter);
@@ -2664,8 +2746,14 @@ export default function App() {
   const isFirstLoad = useRef({ expenses: true, requests: true });
 
   useEffect(() => {
+    // Engineers only ever see their own expenses/requests, so only download those.
+    // Admins need everything.
+    const scoped = (name) => (user?.role === "engineer" && user?.id)
+      ? query(collection(db, name), where("engineerId", "==", user.id))
+      : collection(db, name);
+    const onErr = (k) => (err) => { console.error(`Could not load ${k}:`, err); markLoaded(k); };
     const unsubs = [
-      onSnapshot(collection(db, "expenses"), snap => {
+      onSnapshot(scoped("expenses"), snap => {
         const data = snap.docs.map(d => d.data());
         if (!isFirstLoad.current.expenses && prevExpenses.current && user) {
           const prevMap = Object.fromEntries((prevExpenses.current || []).map(e => [e.id, e]));
@@ -2688,9 +2776,10 @@ export default function App() {
         isFirstLoad.current.expenses = false;
         prevExpenses.current = data;
         setExpenses(data);
-      }),
+        markLoaded("expenses");
+      }, onErr("expenses")),
 
-      onSnapshot(collection(db, "requests"), snap => {
+      onSnapshot(scoped("requests"), snap => {
         const data = snap.docs.map(d => d.data());
         if (!isFirstLoad.current.requests && prevRequests.current && user) {
           const prevMap = Object.fromEntries((prevRequests.current || []).map(r => [r.id, r]));
@@ -2717,14 +2806,16 @@ export default function App() {
         isFirstLoad.current.requests = false;
         prevRequests.current = data;
         setRequests(data);
-      }),
+        markLoaded("requests");
+      }, onErr("requests")),
 
-      onSnapshot(collection(db, "receivedFunds"), snap => setReceivedFunds(snap.docs.map(d => d.data()))),
+      onSnapshot(collection(db, "receivedFunds"), snap => { setReceivedFunds(snap.docs.map(d => d.data())); markLoaded("receivedFunds"); }, onErr("receivedFunds")),
       onSnapshot(collection(db, "users"), snap => {
         const u = snap.docs.map(d => d.data());
         setDbUsers(u.length > 0 ? u : DEFAULT_USERS);
-      }),
-      onSnapshot(collection(db, "customers"), snap => setCustomers(snap.docs.map(d => d.data()))),
+        markLoaded("users");
+      }, onErr("users")),
+      onSnapshot(collection(db, "customers"), snap => { setCustomers(snap.docs.map(d => d.data())); markLoaded("customers"); }, onErr("customers")),
     ];
     return () => unsubs.forEach(u => u());
   }, [user?.id, user?.role, addNotif]);
@@ -2739,6 +2830,8 @@ export default function App() {
   const engineers = allUsers.filter(u => u.role === "engineer");
 
   if (!user) return <><style>{GLOBAL_CSS}</style><Login onLogin={handleLogin} users={dbUsers} /></>;
+
+  const stillLoading = Object.entries(loaded).filter(([, v]) => !v).map(([k]) => k);
 
   const myRequests = requests.filter(r => r.engineerId === activeUser.id);
   const myExpenses = expenses.filter(e => e.engineerId === activeUser.id);
@@ -2924,6 +3017,15 @@ export default function App() {
   return (
     <div style={{ minHeight: "100vh", background: "var(--bg-page)", color: "var(--text-main)" }}>
       <style>{GLOBAL_CSS}</style>
+
+      {/* LOADING BANNER — shown until every collection has delivered its first data */}
+      {stillLoading.length > 0 && (
+        <div role="status" style={{ position: "fixed", top: "env(safe-area-inset-top, 0px)", left: 0, right: 0, zIndex: 3000, display: "flex", alignItems: "center", justifyContent: "center", gap: 10, padding: "8px 14px", background: "#D4A017", color: "#1A1208", fontSize: 13, fontWeight: 700, boxShadow: "0 2px 10px rgba(0,0,0,0.25)" }}>
+          <span style={{ width: 14, height: 14, border: "2px solid rgba(26,18,8,0.3)", borderTopColor: "#1A1208", borderRadius: "50%", display: "inline-block", animation: "dataSpin 0.8s linear infinite" }} />
+          Loading data ({stillLoading.join(", ")})… amounts may show 0 until it finishes
+          <style>{"@keyframes dataSpin { to { transform: rotate(360deg); } }"}</style>
+        </div>
+      )}
 
       {/* DRAWER OVERLAY */}
       {drawerOpen && (
@@ -3331,8 +3433,57 @@ export default function App() {
                 items={expenses.filter(e => inRange(e.date, tabDateFilter) && (!filterEngineer || e.engineerId === filterEngineer) && (!filterCustomer || e.customer === filterCustomer))} />
             )}
             {renderTabFilterUI(true)}
+            {isAdmin && (() => {
+              const expFilter = { dateRange: tabDateFilter, status: filterStatus, engineer: filterEngineer, customer: filterCustomer };
+              const shown = filterExpenses(expenses, expFilter, true);
+              const visible = shown.filter(e => e.submitted);              // only submitted bills can be selected / zipped
+              const notSubmitted = shown.length - visible.length;
+              const visibleIds = visible.map(e => e.id);
+              const selected = visible.filter(e => selectedExpIds.includes(e.id));
+              const allSelected = visible.length > 0 && selected.length === visible.length;
+              const target = selected.length ? selected : visible;          // nothing ticked → every submitted expense the filter shows
+              const targetBills = target.reduce((s, e) => s + expenseBillCount(e), 0);
+              const engName = filterEngineer ? engineers.find(u => u.id === filterEngineer)?.name : "";
+              const busy = !!zipProgress;
+              const run = async () => {
+                if (!targetBills || busy) return;
+                setZipProgress({ done: 0, total: targetBills });
+                try {
+                  const n = await downloadExpensesZip({
+                    expenses: target,
+                    zipName: expenseZipName({ engineerName: engName, dateRange: tabDateFilter, customer: filterCustomer, selectedOnly: selected.length > 0 }),
+                    groupByEngineer: !filterEngineer,
+                    onProgress: (done, total) => setZipProgress({ done, total }),
+                  });
+                  if (!n) alert("No downloadable bills found in this selection.");
+                } catch (err) {
+                  console.error(err);
+                  alert("Could not create the ZIP. Please check your internet connection and try again.");
+                } finally { setZipProgress(null); }
+              };
+              return (
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap", marginBottom: 12, padding: "10px 14px", background: "var(--bg-card)", border: "1px solid var(--border)", borderRadius: 12 }}>
+                  <label style={{ display: "flex", alignItems: "center", gap: 10, fontSize: 13, fontWeight: 600, color: "var(--text-main)", cursor: visible.length ? "pointer" : "default" }}>
+                    <input type="checkbox" checked={allSelected} disabled={!visible.length}
+                      onChange={() => setSelectedExpIds(allSelected ? [] : visibleIds)}
+                      style={{ width: 18, height: 18, accentColor: "#D4A017" }} />
+                    Select all submitted ({visible.length})
+                    {selected.length > 0 && <span style={{ color: "var(--text-muted)", fontWeight: 500 }}>· {selected.length} selected</span>}
+                    {notSubmitted > 0 && <span style={{ color: "var(--text-light)", fontWeight: 500, fontSize: 12 }}>· {notSubmitted} not submitted (excluded)</span>}
+                  </label>
+                  <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                    {selected.length > 0 && <Button small variant="ghost" onClick={() => setSelectedExpIds([])}>Clear</Button>}
+                    <Button onClick={run} disabled={!targetBills || busy}>
+                      {busy ? `Preparing ${zipProgress.done}/${zipProgress.total}…` : `⬇️ Download ZIP (${selected.length ? "selected" : "all submitted"} · ${targetBills} bill${targetBills === 1 ? "" : "s"})`}
+                    </Button>
+                  </div>
+                </div>
+              );
+            })()}
             <Card>
               <ExpenseList expenses={isAdmin ? expenses : myExpenses}
+                selectedIds={isAdmin ? selectedExpIds : undefined}
+                onToggleSelect={isAdmin ? (id => setSelectedExpIds(p => p.includes(id) ? p.filter(x => x !== id) : [...p, id])) : undefined}
                 onEdit={e => { setEditExpense(e); setShowExpenseForm(true); }}
                 onComment={e => setCommentExpense(e)}
                 onViewAttachment={setViewAttachment}

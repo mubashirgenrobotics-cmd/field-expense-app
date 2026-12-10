@@ -1,5 +1,10 @@
 import { initializeApp } from "firebase/app";
-import { getFirestore } from "firebase/firestore";
+import {
+  initializeFirestore,
+  persistentLocalCache,
+  persistentMultipleTabManager,
+  CACHE_SIZE_UNLIMITED,
+} from "firebase/firestore";
 
 const firebaseConfig = {
   apiKey: "AIzaSyAwEo4E5ZtWaqW9A6sJDktSrCbvrg8fNK8",
@@ -12,4 +17,12 @@ const firebaseConfig = {
 
 // Initialize Firebase and Firestore
 const app = initializeApp(firebaseConfig);
-export const db = getFirestore(app);
+
+// Cache data on the device (IndexedDB): after the first load, opening the app reads from the
+// cache and only downloads what changed. Works across multiple open tabs.
+export const db = initializeFirestore(app, {
+  localCache: persistentLocalCache({
+    tabManager: persistentMultipleTabManager(),
+    cacheSizeBytes: CACHE_SIZE_UNLIMITED,
+  }),
+});
