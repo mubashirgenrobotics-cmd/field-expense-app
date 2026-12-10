@@ -3441,7 +3441,7 @@ export default function App() {
               const visibleIds = visible.map(e => e.id);
               const selected = visible.filter(e => selectedExpIds.includes(e.id));
               const allSelected = visible.length > 0 && selected.length === visible.length;
-              const target = selected.length ? selected : visible;          // nothing ticked → every submitted expense the filter shows
+              const target = selected;                                       // only what the admin has ticked
               const targetBills = target.reduce((s, e) => s + expenseBillCount(e), 0);
               const engName = filterEngineer ? engineers.find(u => u.id === filterEngineer)?.name : "";
               const busy = !!zipProgress;
@@ -3472,10 +3472,12 @@ export default function App() {
                     {notSubmitted > 0 && <span style={{ color: "var(--text-light)", fontWeight: 500, fontSize: 12 }}>· {notSubmitted} not submitted (excluded)</span>}
                   </label>
                   <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                    {selected.length > 0 && <Button small variant="ghost" onClick={() => setSelectedExpIds([])}>Clear</Button>}
-                    <Button onClick={run} disabled={!targetBills || busy}>
-                      {busy ? `Preparing ${zipProgress.done}/${zipProgress.total}…` : `⬇️ Download ZIP (${selected.length ? "selected" : "all submitted"} · ${targetBills} bill${targetBills === 1 ? "" : "s"})`}
-                    </Button>
+                    {selected.length > 0 && !busy && <Button small variant="ghost" onClick={() => setSelectedExpIds([])}>Clear</Button>}
+                    {selected.length > 0 && (
+                      <Button onClick={run} disabled={!targetBills || busy}>
+                        {busy ? `Preparing ${zipProgress.done}/${zipProgress.total}…` : `⬇️ Download ZIP (${selected.length} selected · ${targetBills} bill${targetBills === 1 ? "" : "s"})`}
+                      </Button>
+                    )}
                   </div>
                 </div>
               );
