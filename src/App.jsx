@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from "react";
-import { collection, onSnapshot, doc, setDoc, updateDoc, deleteDoc, query, where } from "firebase/firestore";
+import { collection, onSnapshot, doc, setDoc, updateDoc, deleteDoc, query, where, writeBatch } from "firebase/firestore";
 import { db } from "./firebase";
 
 // ─── GLOBAL STYLES (FONTS & DARK MODE & MOBILE COMPACT) ──────────────────────
@@ -373,7 +373,9 @@ async function downloadAttachment(exp, idx = 0) {
 function filterExpenses(expenses, filter, isAdmin) {
   return expenses.filter(e => {
     if (!inRange(e.date, filter.dateRange || { mode: "all" })) return false;
-    if (filter.status !== "all" && e.status !== filter.status) return false;
+    if (filter.status === "submitted") { if (!e.submitted) return false; }
+    else if (filter.status === "unsubmitted") { if (e.submitted) return false; }
+    else if (filter.status !== "all" && e.status !== filter.status) return false;
     if (isAdmin && filter.engineer && e.engineerId !== filter.engineer) return false;
     if (filter.customer && e.customer !== filter.customer) return false;
     return true;
@@ -2313,11 +2315,10 @@ function ExpenseList({ expenses, onEdit, onComment, onViewAttachment, onReview, 
           <div key={exp.id} className="item-card" style={{ padding: "14px 16px", background: exp.submitted ? "rgba(34,197,94,0.07)" : "var(--input-bg)", borderRadius: 12, border: exp.submitted ? "1px solid rgba(34,197,94,0.55)" : "1px solid var(--border)", boxShadow: exp.submitted ? "inset 4px 0 0 #22C55E" : "none" }}>
             <div className="item-row" style={{ display: "flex", alignItems: "center", gap: 14 }}>
               {onToggleSelect && (
-                <input type="checkbox" aria-label="Select expense" checked={!!exp.submitted && (selectedIds?.includes(exp.id) || false)}
-                  disabled={!exp.submitted}
-                  title={exp.submitted ? "Select for ZIP download" : "Only submitted bills can be selected"}
+                <input type="checkbox" aria-label="Select expense" checked={selectedIds?.includes(exp.id) || false}
+                  title="Select for ZIP download"
                   onChange={() => onToggleSelect(exp.id)}
-                  style={{ width: 18, height: 18, accentColor: "#D4A017", cursor: exp.submitted ? "pointer" : "not-allowed", opacity: exp.submitted ? 1 : 0.35, flexShrink: 0 }} />
+                  style={{ width: 18, height: 18, accentColor: "#D4A017", cursor: "pointer", flexShrink: 0 }} />
               )}
               <div style={{ width: 40, height: 40, borderRadius: 10, background: c.color + "20", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 18, flexShrink: 0 }}>{c.icon}</div>
               <div style={{ flex: 1, minWidth: 0 }}>
@@ -2764,6 +2765,7 @@ export default function App() {
   const [filterCustomer, setFilterCustomer] = useState("");
   const [selectedExpIds, setSelectedExpIds] = useState([]);   // admin: expenses ticked for ZIP download
   const [zipProgress, setZipProgress] = useState(null);     // null | { done, total }
+  const [justDownloadedIds, setJustDownloadedIds] = useState([]);  // unsubmitted expenses just downloaded → offer "Mark as submitted"
   const [expenseSortBy, setExpenseSortBy] = useState("date");
   const [tabDateFilter, setTabDateFilter] = useState(newDateFilter);
   const [rfDateFilter, setRfDateFilter] = useState(newDateFilter);
@@ -3027,6 +3029,8 @@ export default function App() {
         <option value="pending">Pending</option>
         <option value="approved">Approved</option>
         <option value="rejected">Rejected</option>
+        {showExpenseExtras && isAdmin && <option value="submitted">Submitted</option>}
+        {showExpenseExtras && isAdmin && <option value="unsubmitted">Unsubmitted</option>}
       </select>
       {showExpenseExtras && isAdmin && (
         <select value={filterCustomer} onChange={e => setFilterCustomer(e.target.value)} style={{ ...inputStyle, width: "auto", padding: "8px 12px" }}>
@@ -3476,9 +3480,7 @@ export default function App() {
             {renderTabFilterUI(true)}
             {isAdmin && (() => {
               const expFilter = { dateRange: tabDateFilter, status: filterStatus, engineer: filterEngineer, customer: filterCustomer };
-              const shown = filterExpenses(expenses, expFilter, true);
-              const visible = shown.filter(e => e.submitted);              // only submitted bills can be selected / zipped
-              const notSubmitted = shown.length - visible.length;
+              const visible = filterExpenses(expenses, expFilter, true);   // everything the filter shows can be selected
               const visibleIds = visible.map(e => e.id);
               const selected = visible.filter(e => selectedExpIds.includes(e.id));
               const allSelected = visible.length > 0 && selected.length === visible.length;
@@ -3486,6 +3488,23 @@ export default function App() {
               const targetBills = target.reduce((s, e) => s + expenseBillCount(e), 0);
               const engName = filterEngineer ? engineers.find(u => u.id === filterEngineer)?.name : "";
               const busy = !!zipProgress;
+              // expenses downloaded in the last ZIP that are still unsubmitted
+              const pendingMark = expenses.filter(e => justDownloadedIds.includes(e.id) && !e.submitted);
+              const markDownloadedSubmitted = async () => {
+                if (!window.confirm(`Mark ${pendingMark.length} downloaded expense${pendingMark.length === 1 ? "" : "s"} as Submitted?`)) return;
+                try {
+                  for (let i = 0; i < pendingMark.length; i += 400) {
+                    const batch = writeBatch(db);
+                    pendingMark.slice(i, i + 400).forEach(e => batch.update(doc(db, "expenses", e.id), { submitted: true, submittedAt: Date.now(), submittedBy: user?.name || "Admin" }));
+                    await batch.commit();
+                  }
+                  setJustDownloadedIds([]);
+                  setSelectedExpIds([]);
+                } catch (err) {
+                  console.error("Mark submitted failed:", err);
+                  alert(`Could not update: ${err.message || err}`);
+                }
+              };
               const run = async () => {
                 if (!targetBills || busy) return;
                 setZipProgress({ done: 0, total: targetBills });
@@ -3497,6 +3516,7 @@ export default function App() {
                     onProgress: (done, total) => setZipProgress({ done, total }),
                   });
                   if (!n) alert("No downloadable bills found in this selection.");
+                  else setJustDownloadedIds(target.filter(e => !e.submitted).map(e => e.id));
                 } catch (err) {
                   console.error(err);
                   alert("Could not create the ZIP. Please check your internet connection and try again.");
@@ -3508,11 +3528,16 @@ export default function App() {
                     <input type="checkbox" checked={allSelected} disabled={!visible.length}
                       onChange={() => setSelectedExpIds(allSelected ? [] : visibleIds)}
                       style={{ width: 18, height: 18, accentColor: "#D4A017" }} />
-                    Select all submitted ({visible.length})
+                    Select all ({visible.length})
                     {selected.length > 0 && <span style={{ color: "var(--text-muted)", fontWeight: 500 }}>· {selected.length} selected</span>}
-                    {notSubmitted > 0 && <span style={{ color: "var(--text-light)", fontWeight: 500, fontSize: 12 }}>· {notSubmitted} not submitted (excluded)</span>}
                   </label>
                   <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                    {pendingMark.length > 0 && !busy && (
+                      <>
+                        <Button variant="success" onClick={markDownloadedSubmitted}>✔ Mark {pendingMark.length} downloaded as Submitted</Button>
+                        <Button small variant="ghost" onClick={() => setJustDownloadedIds([])} title="Dismiss">✕</Button>
+                      </>
+                    )}
                     {selected.length > 0 && !busy && <Button small variant="ghost" onClick={() => setSelectedExpIds([])}>Clear</Button>}
                     {selected.length > 0 && (
                       <Button onClick={run} disabled={!targetBills || busy}>
