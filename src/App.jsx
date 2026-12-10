@@ -1851,6 +1851,13 @@ function AdminReviewModal({ item, type, onClose, onApprove, onReject, onComment,
   const [date, setDate] = useState(item.date || "");
   const [comment, setComment] = useState("");
   const [showCommentError, setShowCommentError] = useState(false);
+  // Bills of the expense, so the admin can check the invoice without leaving the review window
+  const bills = type !== "expense" ? [] : (item.attachments?.length > 0 ? item.attachments : item.attachment ? [{ data: item.attachment, name: item.attachName || "bill" }] : []);
+  const [billIdx, setBillIdx] = useState(0);
+  const [zoom, setZoom] = useState(false);
+  const bill = bills[billIdx] || {};
+  const billIsImg = bill.data?.startsWith("data:image");
+  const billIsPdf = bill.data?.startsWith("data:application/pdf");
   // Fund requests (and direct funds) record WHO transferred the money — same choices as the engineer's "Received Fund" form.
   const isFund = type !== "expense";
   const prevFrom = item.receivedFrom || "";
@@ -1879,7 +1886,39 @@ function AdminReviewModal({ item, type, onClose, onApprove, onReject, onComment,
 
   return (
     <div className="modal-overlay" style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.5)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 3000, padding: 16 }}>
-      <Card style={{ width: "100%", maxWidth: 420, maxHeight: "90vh", overflowY: "auto" }}>
+      <Card style={{ width: "100%", maxWidth: bills.length ? 960 : 420, maxHeight: "92vh", overflowY: "auto" }}>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 20, alignItems: "flex-start" }}>
+        {bills.length > 0 && (
+          <div style={{ flex: "1 1 360px", minWidth: 0 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginBottom: 10, flexWrap: "wrap" }}>
+              <h3 style={{ margin: 0, fontSize: 18, fontWeight: 700 }}>🧾 Invoice{bills.length > 1 ? `s (${bills.length})` : ""}</h3>
+              <Button small variant="outline" onClick={() => downloadAttachment(item, billIdx)}>⬇️ Download</Button>
+            </div>
+            {bills.length > 1 && (
+              <div style={{ display: "flex", gap: 6, marginBottom: 10, flexWrap: "wrap" }}>
+                {bills.map((b, i) => (
+                  <button key={i} onClick={() => { setBillIdx(i); setZoom(false); }}
+                    style={{ padding: "5px 14px", borderRadius: 20, border: "none", cursor: "pointer", fontWeight: 600, fontSize: 12,
+                      background: billIdx === i ? "linear-gradient(135deg,#8A6800,#D4A017)" : "var(--hover-bg)",
+                      color: billIdx === i ? "#0A0A0A" : "var(--text-muted)" }}>
+                    {b.data?.startsWith("data:image") ? "🖼️" : "📄"} Bill {i + 1}
+                  </button>
+                ))}
+              </div>
+            )}
+            <div style={{ border: "1px solid var(--border)", borderRadius: 10, background: "var(--input-bg)", padding: 8, overflow: "auto", maxHeight: "62vh", textAlign: "center" }}>
+              {billIsImg && (
+                <img src={bill.data} alt={`bill ${billIdx + 1}`} onClick={() => setZoom(z => !z)}
+                  title={zoom ? "Click to fit" : "Click to zoom"}
+                  style={{ maxWidth: zoom ? "none" : "100%", width: zoom ? "170%" : "auto", borderRadius: 6, cursor: zoom ? "zoom-out" : "zoom-in" }} />
+              )}
+              {billIsPdf && <iframe src={bill.data} title={`review-bill-${billIdx + 1}`} style={{ width: "100%", height: "58vh", border: "none", borderRadius: 6 }} />}
+              {!billIsImg && !billIsPdf && <p style={{ color: "var(--text-muted)", fontSize: 13 }}>Preview not available for this file type.</p>}
+            </div>
+            {billIsImg && <div style={{ fontSize: 11, color: "var(--text-light)", marginTop: 6, textAlign: "center" }}>Tap the image to zoom in / out</div>}
+          </div>
+        )}
+        <div style={{ flex: "1 1 340px", minWidth: 0, maxWidth: bills.length ? 440 : "100%" }}>
         <h3 style={{ margin: "0 0 16px", fontSize: 18, fontWeight: 700 }}>Review {type === "expense" ? "Expense" : "Fund Request"}</h3>
         <div style={{ background: "var(--input-bg)", padding: 12, borderRadius: 8, marginBottom: 16, fontSize: 13, color: "var(--text-main)" }}>
           <strong>Engineer:</strong> {item.engineerName}<br />
@@ -1941,6 +1980,8 @@ function AdminReviewModal({ item, type, onClose, onApprove, onReject, onComment,
           <Button onClick={onClose} variant="ghost" style={{ flex: 1, border: "1px solid var(--border)" }}>Cancel</Button>
           <Button onClick={() => { onReject(item.id, comment); onClose(); }} variant="danger" style={{ flex: 1 }}>Reject</Button>
           <Button onClick={handleApprove} variant="success" style={{ flex: 1 }}>Approve</Button>
+        </div>
+        </div>
         </div>
       </Card>
     </div>
