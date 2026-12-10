@@ -1847,7 +1847,7 @@ function ReceivedFundModal({ onSave, onClose, editItem }) {
   );
 }
 
-function AdminReviewModal({ item, type, onClose, onApprove, onReject, onComment, customers }) {
+function AdminReviewModal({ item, type, onClose, onApprove, onReject, onComment, customers, entryNo }) {
   const [amount, setAmount] = useState(item.amount);
   const [customer, setCustomer] = useState(item.customer || "");
   const [date, setDate] = useState(item.date || "");
@@ -1921,7 +1921,7 @@ function AdminReviewModal({ item, type, onClose, onApprove, onReject, onComment,
           </div>
         )}
         <div style={{ flex: "1 1 340px", minWidth: 0, maxWidth: bills.length ? 440 : "100%" }}>
-        <h3 style={{ margin: "0 0 16px", fontSize: 18, fontWeight: 700 }}>Review {type === "expense" ? "Expense" : "Fund Request"}</h3>
+        <h3 style={{ margin: "0 0 16px", fontSize: 18, fontWeight: 700 }}>Review {type === "expense" ? "Expense" : "Fund Request"}{entryNo ? <span style={{ marginLeft: 8, fontSize: 13, color: "#D4A017" }}>#{entryNo}</span> : null}</h3>
         <div style={{ background: "var(--input-bg)", padding: 12, borderRadius: 8, marginBottom: 16, fontSize: 13, color: "var(--text-main)" }}>
           <strong>Engineer:</strong> {item.engineerName}<br />
           <strong>Reason:</strong> {item.reason || item.description}<br />
@@ -2293,7 +2293,7 @@ function ConfirmDeleteModal({ item, itemType, onConfirm, onClose }) {
   );
 }
 
-function ExpenseList({ expenses, onEdit, onComment, onViewAttachment, onReview, onDelete, onToggleSubmitted, isAdmin, filter, isReadOnly, sortBy = "date", selectedIds, onToggleSelect }) {
+function ExpenseList({ expenses, onEdit, onComment, onViewAttachment, onReview, onDelete, onToggleSubmitted, isAdmin, filter, isReadOnly, sortBy = "date", selectedIds, onToggleSelect, entryNos }) {
   const cat = (id) => CATEGORIES.find(c => c.id === id) || CATEGORIES[3];
   
   const filtered = filterExpenses(expenses, filter, isAdmin)
@@ -2323,6 +2323,7 @@ function ExpenseList({ expenses, onEdit, onComment, onViewAttachment, onReview, 
               <div style={{ width: 40, height: 40, borderRadius: 10, background: c.color + "20", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 18, flexShrink: 0 }}>{c.icon}</div>
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 2, flexWrap: "wrap" }}>
+                  {entryNos?.[exp.id] && <span title="Entry no. (in order of submission)" style={{ fontSize: 11, fontWeight: 800, color: "#D4A017", background: "rgba(212,160,23,0.15)", border: "1px solid rgba(212,160,23,0.45)", padding: "1px 8px", borderRadius: 8 }}>#{entryNos[exp.id]}</span>}
                   <span style={{ fontWeight: 600, fontSize: 14, color: "var(--text-main)" }}>{exp.description}</span>
                   <Badge status={exp.status} />
                   {exp.submitted && <span style={{ fontSize: 10, background: "rgba(34,197,94,0.18)", color: "#4ADE80", padding: "1px 8px", borderRadius: 10, fontWeight: 700, border: "1px solid rgba(34,197,94,0.45)" }}>✔ SUBMITTED</span>}
@@ -2878,6 +2879,20 @@ export default function App() {
 
   const myRequests = requests.filter(r => r.engineerId === activeUser.id);
   const myExpenses = expenses.filter(e => e.engineerId === activeUser.id);
+
+  // Entry No: each engineer's expenses numbered 1, 2, 3… in the order they were submitted (oldest = 1).
+  // Same number in the engineer's and the admin's view.
+  const entryNos = (() => {
+    const map = {};
+    const byEng = {};
+    expenses.forEach(e => { (byEng[e.engineerId] = byEng[e.engineerId] || []).push(e); });
+    const when = (e) => e.createdAt || (e.date ? Date.parse(e.date) : 0) || 0;
+    Object.values(byEng).forEach(list => {
+      list.sort((a, b) => (when(a) - when(b)) || String(a.id).localeCompare(String(b.id)))
+          .forEach((e, i) => { map[e.id] = i + 1; });
+    });
+    return map;
+  })();
   const approvedFunds = myRequests.filter(fundCounts).reduce((s, r) => s + r.amount, 0);
   const approvedExpenses = myExpenses.filter(e => e.status === "approved").reduce((s, e) => s + e.amount, 0);
   // All-time balance — this is the real spendable figure and drives the Add Expense cap.
@@ -3290,6 +3305,7 @@ export default function App() {
                     onDelete={exp => { setDeleteItem(exp); setDeleteItemType("expense"); }} 
                     filter={{ dateRange: { mode: "all" }, status: "all" }} 
                     isReadOnly={isReadOnly}
+                    entryNos={entryNos}
                   />
                 </Card>
               </>
@@ -3549,7 +3565,7 @@ export default function App() {
               );
             })()}
             <Card>
-              <ExpenseList expenses={isAdmin ? expenses : myExpenses}
+              <ExpenseList expenses={isAdmin ? expenses : myExpenses} entryNos={entryNos}
                 selectedIds={isAdmin ? selectedExpIds : undefined}
                 onToggleSelect={isAdmin ? (id => setSelectedExpIds(p => p.includes(id) ? p.filter(x => x !== id) : [...p, id])) : undefined}
                 onEdit={e => { setEditExpense(e); setShowExpenseForm(true); }}
@@ -3599,7 +3615,7 @@ export default function App() {
       )}
 
       {reviewItem && !isReadOnly && (
-        <AdminReviewModal item={reviewItem} type={reviewItem.type} onClose={() => setReviewItem(null)} customers={customers}
+        <AdminReviewModal item={reviewItem} type={reviewItem.type} onClose={() => setReviewItem(null)} customers={customers} entryNo={reviewItem.type === "expense" ? entryNos[reviewItem.id] : undefined}
           onApprove={(id, amt, comment, origAmt, finalCustomer, origCustomer, finalDate, origDate, finalFrom) => approveItem(reviewItem.type === "expense" ? "expenses" : "requests", id, amt, comment, origAmt, finalCustomer, origCustomer, finalDate, origDate, finalFrom)}
           onReject={(id, comment) => rejectItem(reviewItem.type === "expense" ? "expenses" : "requests", id, comment)}
           onComment={(id, comment) => commentItem(reviewItem.type === "expense" ? "expenses" : "requests", id, comment)} />
