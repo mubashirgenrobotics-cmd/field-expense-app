@@ -162,6 +162,13 @@ const fyListFrom = (items, extra = []) => {
 // Where funds can be transferred from (shared by "Received Fund" form and request approval).
 const FUND_SOURCES = ["Mubashir", "Boban"];
 
+// A fund counts toward an engineer's ledger and the admin's "Distributed" only when it is approved
+// AND, for money an engineer recorded as received directly, once the admin has verified it.
+const fundCounts = (r) => r.status === "approved" && (r.source !== "direct" || !!r.verified);
+
+// Status as the admin sees it: a direct fund waiting for verification is "pending" until verified.
+const effStatus = (r) => (r.source === "direct" && r.status === "approved" && !r.verified ? "pending" : r.status);
+
 function inRange(date, f) {
   if (!date) return false;
   if (f.mode === "all") return true;
@@ -204,7 +211,7 @@ function carryOverBefore(requests, expenses, engineerId, f) {
   else if (f?.mode === "fy") { const s = fyStart(f.fy ?? currentFY()); before = (d) => !!d && d < s; }
   else return 0;
   const funds = requests
-    .filter(r => r.engineerId === engineerId && r.status === "approved" && before(r.date))
+    .filter(r => r.engineerId === engineerId && fundCounts(r) && before(r.date))
     .reduce((sum, r) => sum + r.amount, 0);
   const bills = expenses
     .filter(e => e.engineerId === engineerId && e.status === "approved" && before(e.date))
@@ -417,7 +424,7 @@ async function generateExpenseReportPDF({ engineer, expenses, receivedFunds, req
   let summaryItems = [];
   
   if (engineer) {
-    const totalApprovedAmount = filteredReqs.filter(r => r.status === "approved").reduce((s, r) => s + r.amount, 0);
+    const totalApprovedAmount = filteredReqs.filter(fundCounts).reduce((s, r) => s + r.amount, 0);
     const approvedExpenses = filtered.filter(e => e.status === "approved");
     const totalSubmittedApprovedBillAmount = approvedExpenses.reduce((s, e) => s + e.amount, 0); 
     const balance = totalApprovedAmount - totalSubmittedApprovedBillAmount;
@@ -1657,7 +1664,7 @@ function ExpenseReportModal({ engineers, expenses, receivedFunds, requests, onCl
   const totalReceived = filteredFunds.reduce((s, f) => s + f.amount, 0);
   const totalExp = filtered.reduce((s, e) => s + e.amount, 0);
   const approvedExp = filtered.filter(e => e.status === "approved").reduce((s, e) => s + e.amount, 0);
-  const totalApprovedFunds = filteredReqs.filter(r => r.status === "approved").reduce((s, r) => s + r.amount, 0);
+  const totalApprovedFunds = filteredReqs.filter(fundCounts).reduce((s, r) => s + r.amount, 0);
 
   const download = async () => {
     setLoading(true);
@@ -2264,8 +2271,8 @@ function ExpenseList({ expenses, onEdit, onComment, onViewAttachment, onReview, 
 }
 
 // Engineer records money the admin sent WITHOUT a fund request. It is stored in the same
-// "requests" collection (status approved, source "direct") so balances and the admin's
-// Distributed total include it immediately; the admin can then Verify it.
+// "requests" collection (status approved, source "direct") and it is added to the engineer's
+// ledger and the admin's Distributed total only after the admin clicks Verify.
 function DirectFundForm({ user, onSubmit, onClose }) {
   const [amount, setAmount] = useState("");
   const [date, setDate] = useState(today());
@@ -2297,7 +2304,7 @@ function DirectFundForm({ user, onSubmit, onClose }) {
           <button onClick={onClose} style={{ background: "none", border: "none", fontSize: 20, cursor: "pointer", color: "var(--text-light)" }}>✕</button>
         </div>
         <p style={{ margin: "0 0 16px", fontSize: 12, color: "var(--text-muted)" }}>
-          Use this when the admin sent you money without a fund request. It is added to your balance now and the admin will verify it.
+          Use this when the admin sent you money without a fund request. It is added to your balance and ledger once the admin verifies it.
         </p>
         <div className="form-grid" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
           <Field label="Amount (₹) *">
@@ -2338,7 +2345,7 @@ function RequestList({ requests, isAdmin, engineerId, filter, onReview, onDelete
       if (!isAdmin && r.engineerId !== engineerId) return false;
       if (!isAdmin && r.source === "direct") return false; // engineers see these in their Received Fund tab
       if (!inRange(r.date, filter.dateRange || { mode: "all" })) return false;
-      if (filter.status !== "all" && r.status !== filter.status) return false;
+      if (filter.status !== "all" && effStatus(r) !== filter.status) return false;
       if (isAdmin && filter.engineer && r.engineerId !== filter.engineer) return false;
       return true;
     })
@@ -2481,7 +2488,7 @@ function FundSummaryCard({ expenses, requests, receivedFunds, dashFilter }) {
   const mFunds = receivedFunds.filter(f => inRange(f.date, dashFilter));
 
   const totalReceived = mFunds.reduce((s, f) => s + f.amount, 0);
-  const totalDisbursed = mReqs.filter(r => r.status === "approved").reduce((s, r) => s + r.amount, 0);
+  const totalDisbursed = mReqs.filter(fundCounts).reduce((s, r) => s + r.amount, 0);
   const totalSubmittedBills = mExps.filter(e => e.status === "approved").reduce((s, e) => s + e.amount, 0);
   const unsubmitted = totalDisbursed - totalSubmittedBills;
   const remainingReceived = totalReceived - totalDisbursed;
@@ -2521,7 +2528,7 @@ function EngineerGrid({ expenses, requests, dashFilter, engineers, onViewEnginee
       {engineers.map(eng => {
         const engReqs = mReqs.filter(r => r.engineerId === eng.id);
         const engExps = mExps.filter(e => e.engineerId === eng.id);
-        const funds = engReqs.filter(r => r.status === "approved").reduce((s, r) => s + r.amount, 0);
+        const funds = engReqs.filter(fundCounts).reduce((s, r) => s + r.amount, 0);
         const approvedBills = engExps.filter(e => e.status === "approved").reduce((s, e) => s + e.amount, 0);
         const pendingBills = engExps.filter(e => e.status === "pending").reduce((s, e) => s + e.amount, 0);
 
@@ -2735,14 +2742,14 @@ export default function App() {
 
   const myRequests = requests.filter(r => r.engineerId === activeUser.id);
   const myExpenses = expenses.filter(e => e.engineerId === activeUser.id);
-  const approvedFunds = myRequests.filter(r => r.status === "approved").reduce((s, r) => s + r.amount, 0);
+  const approvedFunds = myRequests.filter(fundCounts).reduce((s, r) => s + r.amount, 0);
   const approvedExpenses = myExpenses.filter(e => e.status === "approved").reduce((s, e) => s + e.amount, 0);
   // All-time balance — this is the real spendable figure and drives the Add Expense cap.
   const availableBalance = approvedFunds - approvedExpenses;
   // Period-scoped views for the dashboard, driven by the Filter Period control.
   const periodMyRequests = myRequests.filter(r => inRange(r.date, dashFilter));
   const periodMyExpenses = myExpenses.filter(e => inRange(e.date, dashFilter));
-  const periodApprovedFunds = periodMyRequests.filter(r => r.status === "approved").reduce((s, r) => s + r.amount, 0);
+  const periodApprovedFunds = periodMyRequests.filter(fundCounts).reduce((s, r) => s + r.amount, 0);
   const periodApprovedExpenses = periodMyExpenses.filter(e => e.status === "approved").reduce((s, e) => s + e.amount, 0);
   const periodNet = periodApprovedFunds - periodApprovedExpenses;                       // this month / period only
   const periodPrevBal = carryOverBefore(requests, expenses, activeUser.id, dashFilter); // earlier months (month filter only)
@@ -3195,12 +3202,12 @@ export default function App() {
           const shown = all
             .filter(r => rfType === "all" || r.kind === rfType)
             .sort((a, b) => (new Date(b.date || 0) - new Date(a.date || 0)) || ((b.createdAt || 0) - (a.createdAt || 0)));
-          const counted = all.filter(r => r.status === "approved");
+          const counted = all.filter(fundCounts);
           const sum = (list) => list.reduce((s, r) => s + r.amount, 0);
           const total = sum(counted);
           const viaReq = sum(counted.filter(r => r.kind === "request"));
           const direct = sum(counted.filter(r => r.kind === "direct"));
-          const awaiting = sum(counted.filter(r => r.kind === "direct" && !r.verified));
+          const awaiting = sum(all.filter(r => r.kind === "direct" && r.status === "approved" && !r.verified));
           return (
             <>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16, flexWrap: "wrap", gap: 12 }}>
@@ -3298,7 +3305,7 @@ export default function App() {
             </div>
             {isAdmin && (
               <ApprovedPendingSummary filterStatus={filterStatus} onStatusClick={setFilterStatus}
-                items={requests.filter(r => inRange(r.date, tabDateFilter) && (!filterEngineer || r.engineerId === filterEngineer))} />
+                items={requests.filter(r => inRange(r.date, tabDateFilter) && (!filterEngineer || r.engineerId === filterEngineer)).map(r => ({ ...r, status: effStatus(r) }))} />
             )}
             {renderTabFilterUI(false)}
             <Card>
