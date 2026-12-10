@@ -2576,6 +2576,174 @@ function EngineerGrid({ expenses, requests, dashFilter, engineers, onViewEnginee
 }
 
 // ─── MAIN APP ─────────────────────────────────────────────────────────────────
+// ─── ADMIN SECTION DASHBOARDS (Expenses & Requests tabs) ─────────────────────
+// Both follow the filters set above the list (engineer / customer / date range),
+// so the numbers and charts always match what the list below shows.
+// Tapping a status tile sets the Status filter; tapping it again clears it.
+const DASH_COLORS = ["#D4A017", "#3B82F6", "#10B981", "#8B5CF6", "#EF4444", "#14B8A6", "#F43F5E", "#0EA5E9"];
+
+function StatusTile({ label, color, count, amount, active, onClick, sub }) {
+  return (
+    <div onClick={onClick} role="button" tabIndex={0}
+      onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onClick?.(); } }}
+      style={{ cursor: onClick ? "pointer" : "default", background: active ? color + "1F" : "var(--input-bg)", border: `1.5px solid ${active ? color : "var(--border)"}`, borderRadius: 14, padding: "14px 16px", minWidth: 0, boxShadow: `inset 4px 0 0 ${color}` }}>
+      <div style={{ fontSize: 12, fontWeight: 700, color: "var(--text-muted)" }}>{label}</div>
+      <div style={{ fontSize: 22, fontWeight: 800, color: "var(--text-main)", marginTop: 4 }}>{count}</div>
+      <div style={{ fontSize: 13, fontWeight: 700, color, marginTop: 2 }}>{fmt(amount)}</div>
+      {sub && <div style={{ fontSize: 11, color: "var(--text-light)", marginTop: 4 }}>{sub}</div>}
+    </div>
+  );
+}
+
+// Horizontal bar list: one row per item, bar length relative to the largest value.
+function BarList({ rows, emptyText = "No data for this selection." }) {
+  const shown = rows.filter(r => r.value > 0).sort((a, b) => b.value - a.value);
+  if (!shown.length) return <div style={{ padding: "28px 0", textAlign: "center", color: "var(--text-light)", fontSize: 13 }}>{emptyText}</div>;
+  const max = Math.max(...shown.map(r => r.value));
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+      {shown.map(r => (
+        <div key={r.label}>
+          <div style={{ display: "flex", justifyContent: "space-between", gap: 8, fontSize: 13, marginBottom: 5 }}>
+            <span style={{ fontWeight: 600, color: "var(--text-main)", minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{r.label}</span>
+            <span style={{ fontWeight: 700, color: "var(--text-muted)", flexShrink: 0 }}>{fmt(r.value)}{r.note ? <span style={{ fontWeight: 500, color: "var(--text-light)" }}> · {r.note}</span> : null}</span>
+          </div>
+          <div style={{ height: 8, borderRadius: 6, background: "var(--hover-bg)", overflow: "hidden" }}>
+            <div style={{ width: `${Math.max(3, (r.value / max) * 100)}%`, height: "100%", background: r.color || "#D4A017", borderRadius: 6 }} />
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function DashPanel({ title, children }) {
+  return (
+    <div className="chart-box" style={{ background: "var(--bg-card)", border: "1px solid var(--border)", borderRadius: 12, padding: 20, minWidth: 0 }}>
+      <div style={{ fontSize: 14, fontWeight: 700, color: "var(--text-main)", marginBottom: 16 }}>{title}</div>
+      {children}
+    </div>
+  );
+}
+
+function ExpensesDashboard({ expenses, engineers, filter, filterStatus, onStatusClick }) {
+  const vw = useWindowWidth();
+  const pieSize = Math.max(180, Math.min(240, vw - 90));
+
+  // Everything except the status filter, so the status tiles can always show all three.
+  const base = expenses.filter(e =>
+    inRange(e.date, filter.dateRange || { mode: "all" }) &&
+    (!filter.engineer || e.engineerId === filter.engineer) &&
+    (!filter.customer || e.customer === filter.customer)
+  );
+  const by = (st) => base.filter(e => e.status === st);
+  const sum = (arr) => arr.reduce((s, e) => s + (Number(e.amount) || 0), 0);
+  const pending = by("pending"), approved = by("approved"), rejected = by("rejected");
+  const billsDone = approved.filter(e => e.submitted);
+  const billsDue = approved.filter(e => !e.submitted);
+
+  const catData = CATEGORIES.map(c => ({ label: c.label, color: c.color, value: sum(approved.filter(e => e.category === c.id)) }));
+  const custNames = [...new Set(approved.map(e => e.customer || "Unassigned"))];
+  const custData = custNames.map((n, i) => ({ label: n, color: DASH_COLORS[i % DASH_COLORS.length], value: sum(approved.filter(e => (e.customer || "Unassigned") === n)) }));
+  const engRows = engineers
+    .filter(u => !filter.engineer || u.id === filter.engineer)
+    .map((u, i) => {
+      const mine = approved.filter(e => e.engineerId === u.id);
+      const wait = pending.filter(e => e.engineerId === u.id).length;
+      return { label: u.name, value: sum(mine), color: DASH_COLORS[i % DASH_COLORS.length], note: wait ? `${wait} pending` : undefined };
+    });
+
+  const tile = (st, label, color, arr) => (
+    <StatusTile label={label} color={color} count={arr.length} amount={sum(arr)}
+      active={filterStatus === st} onClick={() => onStatusClick(filterStatus === st ? "all" : st)} />
+  );
+
+  return (
+    <Card style={{ marginBottom: 20 }}>
+      <div style={{ marginBottom: 16 }}>
+        <h3 style={{ margin: 0, fontSize: 18, fontWeight: 700 }}>📊 Expense Dashboard</h3>
+        <div style={{ fontSize: 12, color: "var(--text-light)", marginTop: 4 }}>{rangeLabel(filter.dateRange)} · tap a tile to filter the list below</div>
+      </div>
+
+      <div className="stat-grid" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 12, marginBottom: 20 }}>
+        <StatusTile label="All expenses" color="#D4A017" count={base.length} amount={sum(base)}
+          active={filterStatus === "all"} onClick={() => onStatusClick("all")} />
+        {tile("pending", "Pending review", "#F59E0B", pending)}
+        {tile("approved", "Approved", "#10B981", approved)}
+        {tile("rejected", "Rejected", "#EF4444", rejected)}
+        <StatusTile label="Bills submitted" color="#22C55E" count={billsDone.length} amount={sum(billsDone)}
+          sub={billsDue.length ? `${billsDue.length} approved not yet submitted (${fmt(sum(billsDue))})` : "All approved bills submitted"} />
+      </div>
+
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 340px), 1fr))", gap: 20, alignItems: "start" }}>
+        <DashPanel title="Approved by category"><SimpleColumnChart data={catData} height={200} /></DashPanel>
+        <DashPanel title="Approved by customer"><SimplePieChart data={custData} size={pieSize} /></DashPanel>
+        <DashPanel title="Approved by engineer"><BarList rows={engRows} /></DashPanel>
+      </div>
+    </Card>
+  );
+}
+
+function RequestsDashboard({ requests, engineers, filter, filterStatus, onStatusClick }) {
+  const vw = useWindowWidth();
+  const pieSize = Math.max(180, Math.min(240, vw - 90));
+
+  const base = requests.filter(r =>
+    inRange(r.date, filter.dateRange || { mode: "all" }) &&
+    (!filter.engineer || r.engineerId === filter.engineer)
+  );
+  const sum = (arr) => arr.reduce((s, r) => s + (Number(r.amount) || 0), 0);
+  // Original asked-for amount: the first edit-log entry keeps it when the admin changed the figure.
+  const asked = (r) => (r.editLog?.length && r.editLog[0].before !== undefined ? Number(r.editLog[0].before) : Number(r.amount)) || 0;
+
+  const formal = base.filter(r => r.source !== "direct");
+  const direct = base.filter(r => r.source === "direct" && r.status !== "rejected");
+  const pending = formal.filter(r => r.status === "pending");
+  const approved = formal.filter(r => r.status === "approved");
+  const rejected = formal.filter(r => r.status === "rejected");
+  const unverified = direct.filter(r => !r.verified);
+  const trimmed = approved.filter(r => asked(r) !== Number(r.amount));
+
+  const received = [...approved, ...direct];   // money that actually reached engineers
+  const srcNames = [...new Set(received.map(r => r.receivedFrom || "Not recorded"))];
+  const srcData = srcNames.map((n, i) => ({ label: n, color: DASH_COLORS[i % DASH_COLORS.length], value: sum(received.filter(r => (r.receivedFrom || "Not recorded") === n)) }));
+  const engRows = engineers
+    .filter(u => !filter.engineer || u.id === filter.engineer)
+    .map((u, i) => {
+      const wait = pending.filter(r => r.engineerId === u.id);
+      return { label: u.name, value: sum(received.filter(r => r.engineerId === u.id)), color: DASH_COLORS[i % DASH_COLORS.length], note: wait.length ? `${wait.length} pending (${fmt(sum(wait))})` : undefined };
+    });
+
+  const tile = (st, label, color, arr, sub) => (
+    <StatusTile label={label} color={color} count={arr.length} amount={sum(arr)} sub={sub}
+      active={filterStatus === st} onClick={() => onStatusClick(filterStatus === st ? "all" : st)} />
+  );
+
+  return (
+    <Card style={{ marginBottom: 20 }}>
+      <div style={{ marginBottom: 16 }}>
+        <h3 style={{ margin: 0, fontSize: 18, fontWeight: 700 }}>📊 Request Dashboard</h3>
+        <div style={{ fontSize: 12, color: "var(--text-light)", marginTop: 4 }}>{rangeLabel(filter.dateRange)} · tap a tile to filter the list below</div>
+      </div>
+
+      <div className="stat-grid" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 12, marginBottom: 20 }}>
+        <StatusTile label="All requests" color="#D4A017" count={formal.length} amount={sum(formal)}
+          active={filterStatus === "all"} onClick={() => onStatusClick("all")} />
+        {tile("pending", "Awaiting decision", "#F59E0B", pending)}
+        {tile("approved", "Approved", "#10B981", approved, trimmed.length ? `${trimmed.length} approved for less than asked` : undefined)}
+        {tile("rejected", "Rejected", "#EF4444", rejected)}
+        <StatusTile label="Direct funds to verify" color="#8B5CF6" count={unverified.length} amount={sum(unverified)}
+          sub={direct.length ? `${direct.length} recorded by engineers (${fmt(sum(direct))})` : "None recorded"} />
+      </div>
+
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 340px), 1fr))", gap: 20, alignItems: "start" }}>
+        <DashPanel title="Funds received by engineer"><BarList rows={engRows} /></DashPanel>
+        <DashPanel title="Funds received by source"><SimplePieChart data={srcData} size={pieSize} /></DashPanel>
+      </div>
+    </Card>
+  );
+}
+
 export default function App() {
   const [user, setUser] = useState(() => { const s = localStorage.getItem("activeUser"); return s ? JSON.parse(s) : null; });
   const [viewingAsEngineer, setViewingAsEngineer] = useState(null); // Admin read-only toggle
@@ -3272,6 +3440,11 @@ export default function App() {
               <h2 style={{ margin: 0, fontSize: 22, fontWeight: 800 }}>Fund Requests</h2>
               {!isAdmin && !isReadOnly && <Button onClick={() => setShowFundForm(true)}>💰 New Request</Button>}
             </div>
+            {isAdmin && (
+              <RequestsDashboard requests={requests} engineers={engineers}
+                filter={{ dateRange: tabDateFilter, engineer: filterEngineer }}
+                filterStatus={filterStatus} onStatusClick={setFilterStatus} />
+            )}
             {renderTabFilterUI(false)}
             <Card>
               <RequestList requests={requests} isAdmin={isAdmin} engineerId={activeUser.id}
@@ -3291,6 +3464,11 @@ export default function App() {
               <h2 style={{ margin: 0, fontSize: 22, fontWeight: 800 }}>{isAdmin ? "All Expenses" : "My Expenses"}</h2>
               {!isAdmin && !isReadOnly && <Button onClick={() => { setEditExpense(null); setShowExpenseForm(true); }}>🧾 Add Expense</Button>}
             </div>
+            {isAdmin && (
+              <ExpensesDashboard expenses={expenses} engineers={engineers}
+                filter={{ dateRange: tabDateFilter, engineer: filterEngineer, customer: filterCustomer }}
+                filterStatus={filterStatus} onStatusClick={setFilterStatus} />
+            )}
             {renderTabFilterUI(true)}
             <Card>
               <ExpenseList expenses={isAdmin ? expenses : myExpenses}
