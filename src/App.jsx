@@ -250,7 +250,7 @@ const compressImage = (file) => {
   });
 };
 
-// ─── BILL DOWNLOAD (named file + reason/customer stamp) ──────────────────────
+// ─── BILL DOWNLOAD (named file + reason/customer stamp, bottom-right, auto black/white) ──────────────────────
 const safeFilePart = (s) =>
   String(s ?? "").trim().replace(/[\\/:*?"<>|]+/g, "").replace(/\s+/g, "_");
 
@@ -272,7 +272,42 @@ const fitCanvasText = (ctx, text, maxWidth) => {
   return t + "…";
 };
 
-// Stamp "description, customer" in the bottom-left corner of an image bill
+// Average brightness (0-255) of an RGBA pixel block; used to choose black or white text
+const averageBrightness = (data) => {
+  let sum = 0, n = 0;
+  for (let i = 0; i < data.length; i += 4) {
+    if (data[i + 3] < 10) { sum += 255; n++; continue; } // transparent → shows as white
+    sum += 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+    n++;
+  }
+  return n ? sum / n : 255;
+};
+
+// Brightness (0-255) of a region of an image, given as fractions (0-1) of its width/height.
+// Returns 255 (light) if it cannot be measured.
+const imageRegionBrightness = (dataUrl, fx0, fy0, fx1, fy1) =>
+  new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const c = document.createElement("canvas");
+        const sc = Math.min(1, 600 / img.naturalWidth);
+        c.width = Math.max(1, Math.round(img.naturalWidth * sc));
+        c.height = Math.max(1, Math.round(img.naturalHeight * sc));
+        const cx = c.getContext("2d", { willReadFrequently: true });
+        cx.drawImage(img, 0, 0, c.width, c.height);
+        const x = Math.max(0, Math.floor(fx0 * c.width)), y = Math.max(0, Math.floor(fy0 * c.height));
+        const w = Math.max(1, Math.min(c.width - x, Math.ceil((fx1 - fx0) * c.width)));
+        const h = Math.max(1, Math.min(c.height - y, Math.ceil((fy1 - fy0) * c.height)));
+        resolve(averageBrightness(cx.getImageData(x, y, w, h).data));
+      } catch (e) { resolve(255); }
+    };
+    img.onerror = () => resolve(255);
+    img.src = dataUrl;
+  });
+
+// Stamp "description, customer" in the bottom-RIGHT corner of an image bill.
+// Text turns white on dark areas and black on light areas (checked where the text is placed).
 const stampImageBill = (dataUrl, lines) =>
   new Promise((resolve, reject) => {
     const img = new Image();
@@ -287,8 +322,23 @@ const stampImageBill = (dataUrl, lines) =>
       const pad = Math.round(fontSize * 0.6);
       ctx.font = `${fontSize}px Arial, sans-serif`;
       ctx.textBaseline = "alphabetic";
-      ctx.fillStyle = "#111";
-      ctx.fillText(fitCanvasText(ctx, lines.join(", "), canvas.width - pad * 2), pad, canvas.height - pad);
+      ctx.textAlign = "right";
+      const text = fitCanvasText(ctx, lines.join(", "), canvas.width - pad * 2);
+
+      // Look at the pixels under the text to pick a readable colour
+      let textColor = "#111";
+      try {
+        const tw = Math.ceil(ctx.measureText(text).width);
+        const rx = Math.max(0, canvas.width - pad - tw - 4);
+        const ry = Math.max(0, canvas.height - pad - fontSize - 2);
+        const rw = Math.min(canvas.width - rx, tw + 8);
+        const rh = Math.min(canvas.height - ry, fontSize + pad + 2);
+        const px = ctx.getImageData(rx, ry, rw, rh).data;
+        textColor = averageBrightness(px) < 140 ? "#fff" : "#111";
+      } catch (e) { /* keep dark text */ }
+
+      ctx.fillStyle = textColor;
+      ctx.fillText(text, canvas.width - pad, canvas.height - pad);
 
       const png = dataUrl.startsWith("data:image/png");
       resolve({ url: canvas.toDataURL(png ? "image/png" : "image/jpeg", 0.92), ext: png ? "png" : "jpg" });
@@ -297,7 +347,40 @@ const stampImageBill = (dataUrl, lines) =>
     img.src = dataUrl;
   });
 
-// Stamp "description, customer" in the bottom-left corner of every page of a PDF bill
+// Brightness (0-255) of the bottom-right area of every PDF page, measured by rendering the page with pdf.js.
+// Returns an array of numbers (one per page); a page we cannot measure gets 255 (= treated as light → dark text).
+const measurePdfCornerBrightness = async (bytes, regions) => {
+  const out = regions.map(() => 255);
+  try {
+    const pdfjs = await loadExternalScript("https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js", "pdfjsLib");
+    pdfjs.GlobalWorkerOptions.workerSrc = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+    const doc = await pdfjs.getDocument({ data: bytes.slice() }).promise;
+    for (let i = 0; i < regions.length && i < doc.numPages; i++) {
+      try {
+        const page = await doc.getPage(i + 1);
+        if (page.rotate) continue; // rotated pages: keep default
+        const base = page.getViewport({ scale: 1 });
+        const scale = Math.min(1.5, 600 / base.width);
+        const vp = page.getViewport({ scale });
+        const c = document.createElement("canvas");
+        c.width = Math.ceil(vp.width); c.height = Math.ceil(vp.height);
+        const cx = c.getContext("2d", { willReadFrequently: true });
+        cx.fillStyle = "#fff"; cx.fillRect(0, 0, c.width, c.height);
+        await page.render({ canvasContext: cx, viewport: vp }).promise;
+        const r = regions[i]; // in PDF points, origin bottom-left
+        const x = Math.max(0, Math.floor(r.x * scale));
+        const y = Math.max(0, Math.floor((base.height - (r.y + r.h)) * scale));
+        const w = Math.max(1, Math.min(c.width - x, Math.ceil(r.w * scale)));
+        const h = Math.max(1, Math.min(c.height - y, Math.ceil(r.h * scale)));
+        out[i] = averageBrightness(cx.getImageData(x, y, w, h).data);
+      } catch (e) { /* keep default for this page */ }
+    }
+  } catch (e) { console.warn("Could not measure PDF background:", e); }
+  return out;
+};
+
+// Stamp "description, customer" in the bottom-RIGHT corner of every page of a PDF bill
+// (white text on dark areas, black text on light areas)
 const stampPdfBill = async (dataUrl, lines) => {
   const { PDFDocument, StandardFonts, rgb } = await loadExternalScript(
     "https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js", "PDFLib");
@@ -311,11 +394,24 @@ const stampPdfBill = async (dataUrl, lines) => {
   const size = 5.5;
   const pad = 4;
 
-  pdfDoc.getPages().forEach(page => {
+  // Work out each page's text and where it will sit, then check the background there
+  const pages = pdfDoc.getPages();
+  const placed = pages.map(page => {
     const { width } = page.getSize();
     let t = clean(lines.join(", "));
     while (t.length > 1 && font.widthOfTextAtSize(t, size) > width - pad * 2) t = t.slice(0, -1);
-    page.drawText(t, { x: pad, y: pad, size, font, color: rgb(0.07, 0.07, 0.07) });
+    const tw = font.widthOfTextAtSize(t, size);
+    return { t, tw, x: width - pad - tw, y: pad };
+  });
+  const brightness = await measurePdfCornerBrightness(
+    bytes,
+    placed.map(p => ({ x: p.x - 2, y: p.y - 1, w: p.tw + 4, h: size + 3 }))
+  );
+
+  pages.forEach((page, i) => {
+    const { t, x, y } = placed[i];
+    const color = brightness[i] < 140 ? rgb(1, 1, 1) : rgb(0.07, 0.07, 0.07);
+    page.drawText(t, { x, y, size, font, color });
   });
 
   const out = await pdfDoc.save();
@@ -341,7 +437,7 @@ async function prepareBill(exp, idx = 0) {
     amtStr,
   ].join("-") + (attachList.length > 1 ? `-bill${idx + 1}` : "");
 
-  // Text written in the bottom-left corner of the bill (one line: description, customer)
+  // Text written in the bottom-right corner of the bill (one line: description, customer)
   const lines = [exp.description || "—", exp.customer || "—"]; // joined as "description, customer"
 
   const isPdf = item.data.startsWith("data:application/pdf");
@@ -611,10 +707,14 @@ async function generateExpenseReportPDF({ engineer, expenses, receivedFunds, req
         if (imgH > maxH) { imgH = maxH; imgW = (imgProps.width / imgProps.height) * maxH; }
         const imgX = M + (maxW - imgW) / 2;
         pdf.addImage(imgData, "JPEG", imgX, 46, imgW, imgH);
-        // small "description, customer" text on the bill photo, bottom-left corner
-        pdf.setFont("helvetica", "normal"); pdf.setFontSize(5.5); pdf.setTextColor(15, 23, 42);
+        // small "description, customer" text on the bill photo, bottom-RIGHT corner (white on dark, black on light)
+        pdf.setFont("helvetica", "normal"); pdf.setFontSize(5.5);
         const stamp = `${exp.description || "-"}, ${exp.customer || "-"}`.replace(/₹/g, "Rs.");
-        pdf.text(pdf.splitTextToSize(stamp, imgW - 3)[0], imgX + 1.5, 46 + imgH - 1.5);
+        const stampLine = pdf.splitTextToSize(stamp, imgW - 3)[0];
+        const stampW = pdf.getTextWidth(stampLine);
+        const bright = await imageRegionBrightness(imgData, 1 - (stampW + 3) / imgW, 1 - 4 / imgH, 1, 1);
+        if (bright < 140) pdf.setTextColor(255, 255, 255); else pdf.setTextColor(15, 23, 42);
+        pdf.text(stampLine, imgX + imgW - 1.5, 46 + imgH - 1.5, { align: "right" });
       } catch (e) {
         pdf.setTextColor(107,114,128); pdf.setFontSize(10);
         pdf.text("[Image could not be rendered]", W/2, 130, { align: "center" });
@@ -1483,11 +1583,29 @@ function MultiBillViewer({ bills, exp, onClose, onDownload }) {
 }
 
 // ─── LOGIN ────────────────────────────────────────────────────────────────────
-function Login({ onLogin, users }) {
+function Login({ onLogin, users, usersLoaded, onRetry }) {
   const [id, setId] = useState("");
   const [pw, setPw] = useState("");
   const [err, setErr] = useState("");
   const allUsers = users;
+  const ready = usersLoaded && allUsers.length > 0;
+
+  // Progress bar: creeps forward while users are loading, jumps to 100% when they arrive.
+  const [pct, setPct] = useState(5);
+  const [secs, setSecs] = useState(0);
+  const [shown, setShown] = useState(false); // keeps the 100% bar visible for a moment
+  useEffect(() => {
+    if (ready) { setPct(100); const t = setTimeout(() => setShown(true), 500); return () => clearTimeout(t); }
+    setShown(false); setPct(5); setSecs(0);
+    const t = setInterval(() => {
+      setSecs(x => x + 1);
+      setPct(p => (p < 90 ? p + (90 - p) * 0.12 : p)); // slows down as it nears 90%
+    }, 500);
+    return () => clearInterval(t);
+  }, [ready]);
+  const slow = !ready && secs >= 20; // 10 s+ (ticks are 0.5 s)
+  const status = ready ? "Ready — select your user" : secs < 4 ? "Connecting to server…" : "Loading users…";
+  const retry = () => { setSecs(0); setPct(5); onRetry && onRetry(); };
   
   const handle = () => {
     const u = allUsers.find(u => u.id === id && u.password === pw);
@@ -1508,10 +1626,34 @@ function Login({ onLogin, users }) {
         <h1 style={{ color: "#D4A017", fontSize: 26, fontWeight: 900, margin: "0 0 2px", letterSpacing: "-0.03em" }}>Field Expense Pro</h1>
         
         <p style={{ color: "#4A3B28", fontSize: 12, margin: "0 0 28px" }}>Field Engineer Expense Management</p>
+
+        {/* LOADING PROGRESS — visible until the user list has arrived */}
+        {!shown && (
+          <div role="status" aria-live="polite" style={{ marginBottom: 18 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 12, fontWeight: 700, color: "#D4A017", marginBottom: 6 }}>
+              <span style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                {!ready && <span style={{ width: 12, height: 12, border: "2px solid rgba(212,160,23,0.3)", borderTopColor: "#D4A017", borderRadius: "50%", display: "inline-block", animation: "loginSpin 0.8s linear infinite" }} />}
+                {status}
+              </span>
+              <span>{Math.round(pct)}%</span>
+            </div>
+            <div style={{ height: 6, borderRadius: 4, background: "#1F1A0C", overflow: "hidden" }}>
+              <div style={{ height: "100%", width: pct + "%", background: "linear-gradient(90deg, #8A6A10, #D4A017)", borderRadius: 4, transition: "width 0.5s ease" }} />
+            </div>
+            {slow && (
+              <div style={{ marginTop: 10, fontSize: 12, color: "#A89060" }}>
+                Taking longer than usual — check your internet connection.{" "}
+                <button onClick={retry} style={{ background: "none", border: "1px solid #D4A017", color: "#D4A017", borderRadius: 6, padding: "2px 10px", fontSize: 12, fontWeight: 700, cursor: "pointer" }}>Retry</button>
+              </div>
+            )}
+            <style>{"@keyframes loginSpin { to { transform: rotate(360deg); } }"}</style>
+          </div>
+        )}
+
         <Card style={{ border: "1px solid #2A2416", background: "#111008" }}>
           <div style={{ marginBottom: 16 }}><label style={{ display: "block", fontSize: 12, fontWeight: 700, color: "#A89060", marginBottom: 6, textTransform: "uppercase", letterSpacing: "0.08em" }}>User ID</label>
-            <select value={id} onChange={e => setId(e.target.value)} style={inputStyle} disabled={allUsers.length === 0}>
-              <option value="">{allUsers.length === 0 ? "Loading users..." : "Select user..."}</option>
+            <select value={id} onChange={e => setId(e.target.value)} style={inputStyle} disabled={!ready}>
+              <option value="">{!ready ? "Loading users..." : "Select user..."}</option>
               {allUsers.map(u => <option key={u.id} value={u.id}>{u.name} ({u.role})</option>)}
             </select>
           </div>
@@ -1519,7 +1661,7 @@ function Login({ onLogin, users }) {
             <input type="password" value={pw} onChange={e => setPw(e.target.value)} onKeyDown={e => e.key === "Enter" && handle()} placeholder="Enter password" style={inputStyle} />
           </div>
           {err && <p style={{ color: "#EF4444", fontSize: 13, margin: "0 0 12px" }}>{err}</p>}
-          <Button onClick={handle} style={{ width: "100%" }} disabled={!id || !pw}>Sign In →</Button>
+          <Button onClick={handle} style={{ width: "100%" }} disabled={!ready || !id || !pw}>{ready ? "Sign In →" : "Loading…"}</Button>
         </Card>
         <div style={{ marginTop: 24, fontSize: 11, color: "#2A2010", fontWeight: 600, letterSpacing: "0.06em" }}>© Field Expense Pro</div>
       </div>
@@ -2745,6 +2887,7 @@ export default function App() {
   // Which collections have delivered their first snapshot (so we never show "0" while data is still on its way)
   const [loaded, setLoaded] = useState({ expenses: false, requests: false, receivedFunds: false, users: false, customers: false });
   const markLoaded = (k) => setLoaded(p => (p[k] ? p : { ...p, [k]: true }));
+  const [usersRetryKey, setUsersRetryKey] = useState(0); // bump to re-subscribe to users (login "Retry" button)
 
   const [tab, setTab] = useState("dashboard");
   const [showFundForm, setShowFundForm] = useState(false);
@@ -2789,7 +2932,29 @@ export default function App() {
   const prevRequests = useRef(null);
   const isFirstLoad = useRef({ expenses: true, requests: true });
 
+  // USERS — the only thing the login screen needs, so it is loaded on its own (fast, small).
+  // Everything else (expenses with bill images, requests…) is loaded only AFTER login.
   useEffect(() => {
+    const unsub = onSnapshot(collection(db, "users"), snap => {
+      const u = snap.docs.map(d => d.data());
+      if (u.length === 0) {
+        // Brand-new database: create the default users once
+        DEFAULT_USERS.forEach(du => setDoc(doc(db, "users", du.id), du));
+        setDbUsers(DEFAULT_USERS);
+      } else {
+        setDbUsers(u);
+      }
+      markLoaded("users");
+    }, (err) => { console.error("Could not load users:", err); });
+    return () => unsub();
+  }, [usersRetryKey]);
+
+  useEffect(() => {
+    if (!user) {
+      // logged out → forget the per-user data so the next login shows fresh progress
+      setLoaded(p => ({ ...p, expenses: false, requests: false, receivedFunds: false, customers: false }));
+      return;
+    }
     // Engineers only ever see their own expenses/requests, so only download those.
     // Admins need everything.
     const scoped = (name) => (user?.role === "engineer" && user?.id)
@@ -2854,26 +3019,15 @@ export default function App() {
       }, onErr("requests")),
 
       onSnapshot(collection(db, "receivedFunds"), snap => { setReceivedFunds(snap.docs.map(d => d.data())); markLoaded("receivedFunds"); }, onErr("receivedFunds")),
-      onSnapshot(collection(db, "users"), snap => {
-        const u = snap.docs.map(d => d.data());
-        setDbUsers(u.length > 0 ? u : DEFAULT_USERS);
-        markLoaded("users");
-      }, onErr("users")),
       onSnapshot(collection(db, "customers"), snap => { setCustomers(snap.docs.map(d => d.data())); markLoaded("customers"); }, onErr("customers")),
     ];
     return () => unsubs.forEach(u => u());
   }, [user?.id, user?.role, addNotif]);
 
-  useEffect(() => {
-    if (dbUsers.length === 0) {
-      DEFAULT_USERS.forEach(u => setDoc(doc(db, "users", u.id), u));
-    }
-  }, [dbUsers]);
-
   const allUsers = dbUsers.length > 0 ? dbUsers : DEFAULT_USERS;
   const engineers = allUsers.filter(u => u.role === "engineer");
 
-  if (!user) return <><style>{GLOBAL_CSS}</style><Login onLogin={handleLogin} users={dbUsers} /></>;
+  if (!user) return <><style>{GLOBAL_CSS}</style><Login onLogin={handleLogin} users={dbUsers} usersLoaded={loaded.users} onRetry={() => setUsersRetryKey(k => k + 1)} /></>;
 
   const stillLoading = Object.entries(loaded).filter(([, v]) => !v).map(([k]) => k);
 
@@ -3082,8 +3236,9 @@ export default function App() {
       {stillLoading.length > 0 && (
         <div role="status" style={{ position: "fixed", top: "env(safe-area-inset-top, 0px)", left: 0, right: 0, zIndex: 3000, display: "flex", alignItems: "center", justifyContent: "center", gap: 10, padding: "8px 14px", background: "#D4A017", color: "#1A1208", fontSize: 13, fontWeight: 700, boxShadow: "0 2px 10px rgba(0,0,0,0.25)" }}>
           <span style={{ width: 14, height: 14, border: "2px solid rgba(26,18,8,0.3)", borderTopColor: "#1A1208", borderRadius: "50%", display: "inline-block", animation: "dataSpin 0.8s linear infinite" }} />
-          Loading data ({stillLoading.join(", ")})… amounts may show 0 until it finishes
+          Loading data {Object.keys(loaded).length - stillLoading.length}/{Object.keys(loaded).length} ({stillLoading.join(", ")})… amounts may show 0 until it finishes
           <style>{"@keyframes dataSpin { to { transform: rotate(360deg); } }"}</style>
+          <div style={{ position: "absolute", left: 0, bottom: 0, height: 3, width: ((Object.keys(loaded).length - stillLoading.length) / Object.keys(loaded).length * 100) + "%", background: "#1A1208", transition: "width 0.4s ease" }} />
         </div>
       )}
 
