@@ -100,7 +100,11 @@ const GLOBAL_CSS = `
 
     /* list rows become stacked cards */
     .item-row { flex-wrap: wrap; align-items: flex-start !important; gap: 10px !important; }
-    .item-row > div:nth-child(2) { flex: 1 1 calc(100% - 56px) !important; min-width: 0; }
+    .item-row > div:nth-child(2):not(.item-ico) { flex: 1 1 calc(100% - 56px) !important; min-width: 0; }
+    /* Expenses list (has a tick-box first, so the text block is not the 2nd child) */
+    .item-row > .item-ico { flex: 0 0 40px !important; width: 40px !important; }
+    .item-row > .item-main { flex: 1 1 140px !important; min-width: 0; overflow-wrap: anywhere; }
+    .item-row > input[type="checkbox"] { margin-top: 10px; }
     .item-side { width: 100%; text-align: left !important; }
     .item-actions { justify-content: flex-start !important; flex-wrap: wrap !important; gap: 8px !important; }
     .item-actions .btn { flex: 1 1 auto; }
@@ -2463,8 +2467,8 @@ function ExpenseList({ expenses, onEdit, onComment, onViewAttachment, onReview, 
                   onChange={() => onToggleSelect(exp.id)}
                   style={{ width: 18, height: 18, accentColor: "#D4A017", cursor: "pointer", flexShrink: 0 }} />
               )}
-              <div style={{ width: 40, height: 40, borderRadius: 10, background: c.color + "20", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 18, flexShrink: 0 }}>{c.icon}</div>
-              <div style={{ flex: 1, minWidth: 0 }}>
+              <div className="item-ico" style={{ width: 40, height: 40, borderRadius: 10, background: c.color + "20", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 18, flexShrink: 0 }}>{c.icon}</div>
+              <div className="item-main" style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 2, flexWrap: "wrap" }}>
                   {entryNos?.[exp.id] && <span title="Entry no. (in order of submission)" style={{ fontSize: 11, fontWeight: 800, color: "#D4A017", background: "rgba(212,160,23,0.15)", border: "1px solid rgba(212,160,23,0.45)", padding: "1px 8px", borderRadius: 8 }}>#{entryNos[exp.id]}</span>}
                   <span style={{ fontWeight: 600, fontSize: 14, color: "var(--text-main)" }}>{exp.description}</span>
