@@ -1588,6 +1588,7 @@ function Login({ onLogin, users, usersLoaded, onRetry }) {
   const [pw, setPw] = useState("");
   const [err, setErr] = useState("");
   const allUsers = users;
+  const loginInput = { ...inputStyle, fontSize: 16, height: 46, lineHeight: "normal", display: "block", margin: 0, textAlign: "left", WebkitAppearance: "menulist" };
   const ready = usersLoaded && allUsers.length > 0;
 
   // Progress bar: creeps forward while users are loading, jumps to 100% when they arrive.
@@ -1613,8 +1614,8 @@ function Login({ onLogin, users, usersLoaded, onRetry }) {
   };
 
   return (
-    <div style={{ minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center", background: "radial-gradient(ellipse at top, #1A1200 0%, #0A0A0A 60%)" }}>
-      <div style={{ textAlign: "center", width: "100%", maxWidth: 420, padding: "0 24px" }}>
+    <div style={{ minHeight: "100dvh", boxSizing: "border-box", width: "100%", overflowX: "hidden", display: "flex", alignItems: "center", justifyContent: "center", padding: "env(safe-area-inset-top, 0px) 0 env(safe-area-inset-bottom, 0px)", background: "radial-gradient(ellipse at top, #1A1200 0%, #0A0A0A 60%)" }}>
+      <div style={{ textAlign: "center", width: "100%", maxWidth: 420, padding: "16px 16px", boxSizing: "border-box" }}>
         
         {/* Gold decorative line top */}
         <div style={{ width: 60, height: 3, background: "linear-gradient(90deg, transparent, #D4A017, transparent)", margin: "0 auto 28px", borderRadius: 2 }} />
@@ -1650,15 +1651,15 @@ function Login({ onLogin, users, usersLoaded, onRetry }) {
           </div>
         )}
 
-        <Card style={{ border: "1px solid #2A2416", background: "#111008" }}>
+        <Card style={{ border: "1px solid #2A2416", background: "#111008", textAlign: "left", padding: "20px 16px", boxSizing: "border-box" }}>
           <div style={{ marginBottom: 16 }}><label style={{ display: "block", fontSize: 12, fontWeight: 700, color: "#A89060", marginBottom: 6, textTransform: "uppercase", letterSpacing: "0.08em" }}>User ID</label>
-            <select value={id} onChange={e => setId(e.target.value)} style={inputStyle} disabled={!ready}>
+            <select value={id} onChange={e => setId(e.target.value)} style={loginInput} disabled={!ready}>
               <option value="">{!ready ? "Loading users..." : "Select user..."}</option>
               {allUsers.map(u => <option key={u.id} value={u.id}>{u.name} ({u.role})</option>)}
             </select>
           </div>
           <div style={{ marginBottom: 20 }}><label style={{ display: "block", fontSize: 12, fontWeight: 700, color: "#A89060", marginBottom: 6, textTransform: "uppercase", letterSpacing: "0.08em" }}>Password</label>
-            <input type="password" value={pw} onChange={e => setPw(e.target.value)} onKeyDown={e => e.key === "Enter" && handle()} placeholder="Enter password" style={inputStyle} />
+            <input type="password" value={pw} onChange={e => setPw(e.target.value)} onKeyDown={e => e.key === "Enter" && handle()} placeholder="Enter password" style={loginInput} />
           </div>
           {err && <p style={{ color: "#EF4444", fontSize: 13, margin: "0 0 12px" }}>{err}</p>}
           <Button onClick={handle} style={{ width: "100%" }} disabled={!ready || !id || !pw}>{ready ? "Sign In →" : "Loading…"}</Button>
